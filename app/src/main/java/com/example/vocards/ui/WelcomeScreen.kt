@@ -54,6 +54,13 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
+    var resendCooldown by remember { mutableIntStateOf(0) }
+    LaunchedEffect(resendCooldown) {
+        if (resendCooldown > 0) {
+            delay(1000)
+            resendCooldown -= 1
+        }
+    }
     var isRegister by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -161,10 +168,17 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
     }
 
     fun resendVerification() {
+        if (resendCooldown > 0) return
         errorMessage = null
+        infoMessage = null
+        resendCooldown = 60
         auth?.currentUser?.sendEmailVerification()?.addOnCompleteListener { task ->
-            if (task.isSuccessful) infoMessage = "Verification email sent again."
-            else errorMessage = authErrorMessage(task.exception)
+            if (task.isSuccessful) {
+                infoMessage = "Verification email sent again. Check your spam folder too."
+            } else {
+                errorMessage = authErrorMessage(task.exception)
+                if (isRateLimited(task.exception)) resendCooldown = 300
+            }
         }
     }
 
@@ -321,7 +335,12 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                     ) {
                         Text("I've Verified", fontWeight = FontWeight.Bold)
                     }
-                    TextButton(onClick = { resendVerification() }) { Text("Resend email", color = Color.White) }
+                    TextButton(onClick = { resendVerification() }, enabled = resendCooldown == 0) {
+                        Text(
+                            if (resendCooldown > 0) "Resend email in ${resendCooldown}s" else "Resend email",
+                            color = Color.White.copy(alpha = if (resendCooldown > 0) 0.6f else 1f)
+                        )
+                    }
                     TextButton(onClick = { step = 1; errorMessage = null; infoMessage = null; auth?.signOut() }) {
                         Text("Use a different email", color = Color.White.copy(alpha = 0.8f))
                     }

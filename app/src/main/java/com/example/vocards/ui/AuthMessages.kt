@@ -17,6 +17,8 @@ fun authErrorMessageFor(code: String?, rawMessage: String?, isNetwork: Boolean):
         "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a few minutes and try again."
         "ERROR_OPERATION_NOT_ALLOWED" -> "Email sign-in is not enabled for this app yet."
         else -> when {
+            isRateLimitedText(raw) ->
+                "Too many requests from this device. Please wait about 5 minutes before trying again."
             raw.contains("CONFIGURATION_NOT_FOUND") || raw.contains("OPERATION_NOT_ALLOWED") ->
                 "Email sign-in is not enabled for this app yet."
             raw.contains("network", ignoreCase = true) -> "No internet connection. Check your network and try again."
@@ -25,6 +27,17 @@ fun authErrorMessageFor(code: String?, rawMessage: String?, isNetwork: Boolean):
         }
     }
 }
+
+fun isRateLimitedText(raw: String?): Boolean {
+    val text = raw.orEmpty()
+    return text.contains("blocked all requests", ignoreCase = true) ||
+        text.contains("unusual activity", ignoreCase = true) ||
+        text.contains("TOO_MANY_ATTEMPTS", ignoreCase = true) ||
+        text.contains("too many requests", ignoreCase = true)
+}
+
+fun isRateLimited(e: Exception?): Boolean =
+    (e as? FirebaseAuthException)?.errorCode == "ERROR_TOO_MANY_REQUESTS" || isRateLimitedText(e?.message)
 
 fun authErrorMessage(e: Exception?): String = authErrorMessageFor(
     code = (e as? FirebaseAuthException)?.errorCode,

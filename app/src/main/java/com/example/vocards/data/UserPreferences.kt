@@ -11,14 +11,11 @@ import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_preferences")
 
-class UserPreferences(
-    private val context: Context,
-    private val cipher: SecretCipher = TinkSecretCipher(context)
-) {
+class UserPreferences(private val context: Context) {
     companion object {
         val USER_EMAIL = stringPreferencesKey("user_email")
         val USER_MOBILE = stringPreferencesKey("user_mobile")
-        val AI_API_KEY = stringPreferencesKey("ai_api_key")
+        private val LEGACY_AI_API_KEY = stringPreferencesKey("ai_api_key")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val DARK_MODE = androidx.datastore.preferences.core.booleanPreferencesKey("dark_mode")
         val DAILY_GOAL = androidx.datastore.preferences.core.intPreferencesKey("daily_goal")
@@ -86,10 +83,6 @@ class UserPreferences(
         preferences[USER_MOBILE]
     }
 
-    val aiApiKey: Flow<String?> = context.dataStore.data.map { preferences ->
-        SecretStorage.open(cipher, preferences[AI_API_KEY])
-    }
-
     suspend fun saveUserEmail(email: String) {
         context.dataStore.edit { preferences ->
             preferences[USER_EMAIL] = email
@@ -110,20 +103,10 @@ class UserPreferences(
         }
     }
 
-    suspend fun saveAiApiKey(key: String) {
-        val sealed = if (key.isBlank()) null else SecretStorage.seal(cipher, key.trim())
+    /** Deletes an AI API key saved by older versions. Safe to call repeatedly. */
+    suspend fun removeLegacyAiKey() {
         context.dataStore.edit { preferences ->
-            if (sealed == null) preferences.remove(AI_API_KEY) else preferences[AI_API_KEY] = sealed
-        }
-    }
-
-    /** Re-saves a plaintext API key (written by older versions) in encrypted form. Safe to call repeatedly. */
-    suspend fun migrateLegacySecrets() {
-        context.dataStore.edit { preferences ->
-            val stored = preferences[AI_API_KEY]
-            if (!stored.isNullOrEmpty() && !SecretStorage.isSealed(stored)) {
-                preferences[AI_API_KEY] = SecretStorage.seal(cipher, stored)
-            }
+            preferences.remove(LEGACY_AI_API_KEY)
         }
     }
 }

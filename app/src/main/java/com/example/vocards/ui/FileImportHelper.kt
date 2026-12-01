@@ -19,22 +19,20 @@ object FileImportHelper {
     }
 
     /** The user-visible file name for [uri], or null if it can't be determined. */
-    fun displayName(context: Context, uri: Uri): String? = try {
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if (cursor.moveToFirst() && nameIndex != -1) cursor.getString(nameIndex) else null
-        } ?: uri.lastPathSegment
-    } catch (e: Exception) {
-        null
+    fun displayName(context: Context, uri: Uri): String? {
+        val column = android.provider.OpenableColumns.DISPLAY_NAME
+        val fromProvider = runCatching {
+            context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+        return fromProvider ?: uri.lastPathSegment
     }
 
     private fun extractTextBlocking(context: Context, uri: Uri): String? {
         val contentResolver = context.contentResolver
         val mimeType = contentResolver.getType(uri)
-        val fileName = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if (cursor.moveToFirst() && nameIndex != -1) cursor.getString(nameIndex) else null
-        } ?: uri.lastPathSegment ?: ""
+        val fileName = displayName(context, uri).orEmpty()
 
         val isPdf = mimeType == "application/pdf" || fileName.endsWith(".pdf", ignoreCase = true)
         val isDocx = mimeType == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||

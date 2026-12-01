@@ -13,9 +13,6 @@ class ProfileViewModel(private val userPreferences: UserPreferences) : ViewModel
     val userEmail: StateFlow<String?> = userPreferences.userEmail
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val aiApiKey: StateFlow<String?> = userPreferences.aiApiKey
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
     val appLanguage: StateFlow<String> = userPreferences.appLanguage
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "en")
 
@@ -81,7 +78,4 @@ class ProfileViewModel(private val userPreferences: UserPreferences) : ViewModel
         }
     }
 
-    fun saveAiApiKey(key: String) {
-        viewModelScope.launch { userPreferences.saveAiApiKey(key) }
-    }
 }

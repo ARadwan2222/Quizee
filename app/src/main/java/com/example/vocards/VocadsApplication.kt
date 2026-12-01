@@ -20,9 +20,9 @@ class VocadsApplication : Application() {
         super.onCreate()
         appScope.launch {
             try {
-                userPreferences.migrateLegacySecrets()
+                userPreferences.removeLegacyAiKey()
             } catch (e: Exception) {
-                android.util.Log.w("VocadsApplication", "Secret migration failed", e)
+                android.util.Log.w("VocadsApplication", "Legacy key cleanup failed", e)
             }
         }
         try {
