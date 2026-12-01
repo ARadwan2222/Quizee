@@ -4,17 +4,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Bubble ring (the Q body) -->
+    <!-- Open book: left page -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M30,50a24,24 0,1 0,48 0a24,24 0,1 0,-48 0zM42,50a12,12 0,1 0,24 0a12,12 0,1 0,-24 0z" />
-    <!-- Speech-bubble pointer (the Q tail) -->
+        android:pathData="M52,76L52,50Q41,44 28,48L28,74Q41,70 52,76Z" />
+    <!-- Open book: right page -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M58,66L80,84L66,62Z" />
-    <!-- Voice dot -->
+        android:pathData="M56,76L56,50Q67,44 80,48L80,74Q67,70 56,76Z" />
+    <!-- Spark of knowledge -->
     <path
         android:fillColor="#FF99F6E4"
-        android:pathData="M54,50m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+        android:pathData="M54,20L58,28.5L66,32L58,35.5L54,44L50,35.5L42,32L50,28.5Z" />
 </vector>

@@ -4,15 +4,18 @@
     android:height="96dp"
     android:viewportWidth="64"
     android:viewportHeight="64">
-    <!-- Inset by 2 units on every side so nothing is clipped when scaled or rounded. -->
-    <path
-        android:fillColor="#FF0D9488"
-        android:fillType="evenOdd"
-        android:pathData="M8,28a22,22 0,1 0,44 0a22,22 0,1 0,-44 0zM19,28a11,11 0,1 0,22 0a11,11 0,1 0,-22 0z" />
-    <path
-        android:fillColor="#FF0D9488"
-        android:pathData="M35,43L58,60L44,39Z" />
-    <path
-        android:fillColor="#FF0A63B0"
-        android:pathData="M30,28m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+    <!-- Same book-and-spark artwork as the launcher icon, shifted to fill the 64 box, in colour for a white tile. -->
+    <group
+        android:translateX="-22"
+        android:translateY="-16">
+        <path
+            android:fillColor="#FF0D9488"
+            android:pathData="M52,76L52,50Q41,44 28,48L28,74Q41,70 52,76Z" />
+        <path
+            android:fillColor="#FF0A63B0"
+            android:pathData="M56,76L56,50Q67,44 80,48L80,74Q67,70 56,76Z" />
+        <path
+            android:fillColor="#FF1FC8A5"
+            android:pathData="M54,20L58,28.5L66,32L58,35.5L54,44L50,35.5L42,32L50,28.5Z" />
+    </group>
 </vector>

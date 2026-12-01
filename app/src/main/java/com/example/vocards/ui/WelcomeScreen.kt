@@ -53,6 +53,8 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
     var step by remember { mutableIntStateOf(0) } // 0: Intro, 1: Auth, 2: Verification Wait
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+    var isRegister by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val scope = rememberCoroutineScope()
@@ -106,6 +108,64 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                 errorMessage = e.message
                 isLoading = false
             }
+    }
+
+    fun submitEmail() {
+        val firebaseAuth = auth
+        val mail = email.trim()
+        if (firebaseAuth == null) {
+            errorMessage = "Sign-in is unavailable right now. Please try again later."
+            return
+        }
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(mail).matches()) {
+            errorMessage = "Enter a valid email address."
+            return
+        }
+        email = mail
+        isLoading = true
+        errorMessage = null
+        infoMessage = null
+        if (isRegister) {
+            firebaseAuth.createUserWithEmailAndPassword(mail, password).addOnCompleteListener { task ->
+                isLoading = false
+                if (task.isSuccessful) {
+                    task.result.user?.sendEmailVerification()
+                    step = 2
+                } else {
+                    errorMessage = authErrorMessage(task.exception)
+                }
+            }
+        } else {
+            firebaseAuth.signInWithEmailAndPassword(mail, password).addOnCompleteListener { task ->
+                isLoading = false
+                if (task.isSuccessful) {
+                    if (firebaseAuth.currentUser?.isEmailVerified == true) onContinue(mail) else step = 2
+                } else {
+                    errorMessage = authErrorMessage(task.exception)
+                }
+            }
+        }
+    }
+
+    fun sendReset() {
+        val mail = email.trim()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(mail).matches()) {
+            errorMessage = "Enter your email above first."
+            return
+        }
+        errorMessage = null
+        auth?.sendPasswordResetEmail(mail)?.addOnCompleteListener { task ->
+            if (task.isSuccessful) infoMessage = "If an account exists for $mail, a reset link was sent."
+            else errorMessage = authErrorMessage(task.exception)
+        }
+    }
+
+    fun resendVerification() {
+        errorMessage = null
+        auth?.currentUser?.sendEmailVerification()?.addOnCompleteListener { task ->
+            if (task.isSuccessful) infoMessage = "Verification email sent again."
+            else errorMessage = authErrorMessage(task.exception)
+        }
     }
 
     val pulseScale by infiniteTransition.animateFloat(
@@ -213,45 +273,29 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                             singleLine = true
                         )
                         if (errorMessage != null) {
-                            Text(text = errorMessage!!, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                            Text(text = errorMessage!!, color = Color(0xFFFFE0E0), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                         }
-                        Spacer(Modifier.height(32.dp))
+                        if (infoMessage != null) {
+                            Text(text = infoMessage!!, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                        }
+                        Spacer(Modifier.height(24.dp))
                         Button(
-                            onClick = {
-                                isLoading = true
-                                errorMessage = null
-                                if (auth == null) {
-                                    errorMessage = "Sign-in is unavailable right now. Please try again later."
-                                    isLoading = false
-                                    return@Button
-                                }
-                                auth.signInWithEmailAndPassword(email.trim(), password).addOnCompleteListener { task ->
-                                    if (task.isSuccessful) {
-                                        if (auth.currentUser?.isEmailVerified == true) onContinue(email) else { step = 2; isLoading = false }
-                                    } else {
-                                        auth.createUserWithEmailAndPassword(email.trim(), password).addOnCompleteListener { regTask ->
-                                            if (regTask.isSuccessful) {
-                                                regTask.result.user?.sendEmailVerification()
-                                                step = 2
-                                                isLoading = false
-                                            } else {
-                                                errorMessage = if (regTask.exception is FirebaseAuthUserCollisionException) {
-                                                    "Incorrect password for this account."
-                                                } else {
-                                                    regTask.exception?.message
-                                                }
-                                                isLoading = false
-                                            }
-                                        }
-                                    }
-                                }
-                            },
+                            onClick = { submitEmail() },
                             enabled = email.isNotBlank() && password.length >= 6,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF2563EB)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0A4F9E)),
                             modifier = Modifier.fillMaxWidth().height(60.dp),
                             shape = RoundedCornerShape(16.dp)
                         ) {
-                            Text("Login / Register", fontWeight = FontWeight.Bold)
+                            Text(if (isRegister) "Create account" else "Sign in", fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { isRegister = !isRegister; errorMessage = null; infoMessage = null }) {
+                            Text(
+                                if (isRegister) "Already have an account? Sign in" else "New here? Create an account",
+                                color = Color.White
+                            )
+                        }
+                        if (!isRegister) {
+                            TextButton(onClick = { sendReset() }) { Text("Forgot password?", color = Color.White.copy(alpha = 0.8f)) }
                         }
                     }
                 }
@@ -264,19 +308,25 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                     Button(
                         onClick = {
                             isLoading = true
+                            errorMessage = null
                             auth?.currentUser?.reload()?.addOnCompleteListener {
                                 isLoading = false
                                 if (auth.currentUser?.isEmailVerified == true) onContinue(email)
-                                else errorMessage = "Not verified yet. Check your inbox."
+                                else errorMessage = "Not verified yet. Check your inbox and spam folder."
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF2563EB)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0A4F9E)),
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Text("I've Verified", fontWeight = FontWeight.Bold)
                     }
-                    if (errorMessage != null) Text(text = errorMessage!!, color = Color.White, modifier = Modifier.padding(top = 16.dp))
+                    TextButton(onClick = { resendVerification() }) { Text("Resend email", color = Color.White) }
+                    TextButton(onClick = { step = 1; errorMessage = null; infoMessage = null; auth?.signOut() }) {
+                        Text("Use a different email", color = Color.White.copy(alpha = 0.8f))
+                    }
+                    if (errorMessage != null) Text(text = errorMessage!!, color = Color(0xFFFFE0E0), modifier = Modifier.padding(top = 8.dp))
+                    if (infoMessage != null) Text(text = infoMessage!!, color = Color.White, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
