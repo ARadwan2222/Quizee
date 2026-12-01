@@ -11,7 +11,10 @@ import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_preferences")
 
-class UserPreferences(private val context: Context) {
+class UserPreferences(
+    private val context: Context,
+    private val cipher: SecretCipher = TinkSecretCipher(context)
+) {
     companion object {
         val USER_EMAIL = stringPreferencesKey("user_email")
         val USER_MOBILE = stringPreferencesKey("user_mobile")
@@ -84,7 +87,7 @@ class UserPreferences(private val context: Context) {
     }
 
     val aiApiKey: Flow<String?> = context.dataStore.data.map { preferences ->
-        preferences[AI_API_KEY]
+        SecretStorage.open(cipher, preferences[AI_API_KEY])
     }
 
     suspend fun saveUserEmail(email: String) {
@@ -100,8 +103,19 @@ class UserPreferences(private val context: Context) {
     }
 
     suspend fun saveAiApiKey(key: String) {
+        val sealed = if (key.isBlank()) null else SecretStorage.seal(cipher, key.trim())
         context.dataStore.edit { preferences ->
-            preferences[AI_API_KEY] = key
+            if (sealed == null) preferences.remove(AI_API_KEY) else preferences[AI_API_KEY] = sealed
+        }
+    }
+
+    /** Re-saves a plaintext API key (written by older versions) in encrypted form. Safe to call repeatedly. */
+    suspend fun migrateLegacySecrets() {
+        context.dataStore.edit { preferences ->
+            val stored = preferences[AI_API_KEY]
+            if (!stored.isNullOrEmpty() && !SecretStorage.isSealed(stored)) {
+                preferences[AI_API_KEY] = SecretStorage.seal(cipher, stored)
+            }
         }
     }
 }

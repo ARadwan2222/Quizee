@@ -1,9 +1,8 @@
 package com.example.vocards.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,16 +19,17 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
+import com.example.vocards.R
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,30 +55,36 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
-    val googleSignInLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-        try {
-            val account = task.getResult(ApiException::class.java)
-            val idToken = account.idToken
-            if (idToken.isNullOrBlank()) {
-                errorMessage = "Google Login Error: Missing ID Token. Ensure SHA-1 is added."
-                isLoading = false
-            } else {
-                val credential = GoogleAuthProvider.getCredential(idToken, null)
-                auth?.signInWithCredential(credential)?.addOnCompleteListener { authTask ->
-                    if (authTask.isSuccessful) {
-                        onContinue(account.email ?: "User")
+    val scope = rememberCoroutineScope()
+    val webClientId = stringResource(R.string.default_web_client_id)
+
+    fun signInWithGoogle() {
+        isLoading = true
+        errorMessage = null
+        scope.launch {
+            when (val result = GoogleSignInHelper.signIn(context, webClientId)) {
+                is GoogleSignInResult.Success -> {
+                    val credential = GoogleAuthProvider.getCredential(result.idToken, null)
+                    val firebaseAuth = auth
+                    if (firebaseAuth == null) {
+                        onContinue(result.email ?: "User")
                     } else {
-                        errorMessage = authTask.exception?.message
-                        isLoading = false
+                        firebaseAuth.signInWithCredential(credential).addOnCompleteListener { authTask ->
+                            if (authTask.isSuccessful) {
+                                onContinue(result.email ?: firebaseAuth.currentUser?.email ?: "User")
+                            } else {
+                                errorMessage = authTask.exception?.message
+                                isLoading = false
+                            }
+                        }
                     }
                 }
+                is GoogleSignInResult.Cancelled -> isLoading = false
+                is GoogleSignInResult.Failure -> {
+                    errorMessage = result.message
+                    isLoading = false
+                }
             }
-        } catch (e: ApiException) {
-            errorMessage = "Google sign in failed: ${e.message}"
-            isLoading = false
         }
     }
 
@@ -108,7 +114,11 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                         modifier = Modifier.size(130.dp).scale(pulseScale).clip(RoundedCornerShape(40.dp)).background(Color.White),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Q", fontSize = 85.sp, fontWeight = FontWeight.Black, color = Color(0xFF2563EB))
+                        Image(
+                            painter = painterResource(R.drawable.ic_quizee_mark),
+                            contentDescription = "Quizee logo",
+                            modifier = Modifier.size(84.dp)
+                        )
                     }
                     Spacer(Modifier.height(40.dp))
                     Text("Quizee", fontSize = 60.sp, fontWeight = FontWeight.Black, color = Color.White)
@@ -140,16 +150,7 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                         CircularProgressIndicator(color = Color.White)
                     } else {
                         Button(
-                            onClick = {
-                                isLoading = true
-                                errorMessage = null
-                                val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                    .requestEmail()
-                                    .requestIdToken("402469927230-aieqlsflrca43p0q0p7i1014asl6ta2r.apps.googleusercontent.com")
-                                    .build()
-                                val client = GoogleSignIn.getClient(context, gso)
-                                client.signOut().addOnCompleteListener { googleSignInLauncher.launch(client.signInIntent) }
-                            },
+                            onClick = { signInWithGoogle() },
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                             modifier = Modifier.fillMaxWidth().height(56.dp),
                             shape = RoundedCornerShape(16.dp)
@@ -194,18 +195,26 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                             onClick = {
                                 isLoading = true
                                 errorMessage = null
-                                if (auth == null) { onContinue(email); return@Button }
-                                auth.signInWithEmailAndPassword(email, password).addOnCompleteListener { task ->
+                                if (auth == null) {
+                                    errorMessage = "Sign-in is unavailable right now. Please try again later."
+                                    isLoading = false
+                                    return@Button
+                                }
+                                auth.signInWithEmailAndPassword(email.trim(), password).addOnCompleteListener { task ->
                                     if (task.isSuccessful) {
                                         if (auth.currentUser?.isEmailVerified == true) onContinue(email) else { step = 2; isLoading = false }
                                     } else {
-                                        auth.createUserWithEmailAndPassword(email, password).addOnCompleteListener { regTask ->
+                                        auth.createUserWithEmailAndPassword(email.trim(), password).addOnCompleteListener { regTask ->
                                             if (regTask.isSuccessful) {
                                                 regTask.result.user?.sendEmailVerification()
                                                 step = 2
                                                 isLoading = false
                                             } else {
-                                                errorMessage = regTask.exception?.message
+                                                errorMessage = if (regTask.exception is FirebaseAuthUserCollisionException) {
+                                                    "Incorrect password for this account."
+                                                } else {
+                                                    regTask.exception?.message
+                                                }
                                                 isLoading = false
                                             }
                                         }

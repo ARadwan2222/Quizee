@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "402469927230-84a6eqs8mr3rqr1qep3gvnd9dr2kit0u.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.vocards",
+            "certificate_hash": "d8cc634b2e0ee99cd862bea4ba3c60b141c76cea"
+          }
+        },
+        {
           "client_id": "402469927230-onb8v95bqjq6ub37st930v6t259g68gv.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

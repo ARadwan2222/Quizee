@@ -37,6 +37,34 @@ val TopPopularLanguages = listOf(
     "Vietnamese" to "vi-VN", "Tamil" to "ta-IN", "Urdu" to "ur-PK", "Italian" to "it-IT"
 )
 
+/** Horizontal language picker in the app's blue theme. [selected] may be a name, code or tag. */
+@Composable
+fun LanguageChipRow(selected: String, onSelect: (String) -> Unit) {
+    val selectedCode = if (selected.isBlank()) "" else LanguageLocales.languageCode(selected)
+    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(TopPopularLanguages) { (name, tag) ->
+            val isSelected = LanguageLocales.languageCode(tag) == selectedCode
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(tag) },
+                label = { Text(name, fontSize = 12.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = QuizeeCardBg,
+                    labelColor = Color.White,
+                    selectedContainerColor = QuizeeAccent,
+                    selectedLabelColor = Color.White
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = Color.White.copy(alpha = 0.15f),
+                    selectedBorderColor = QuizeeAccent
+                )
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceCorrectionScreen(
@@ -49,21 +77,32 @@ fun VoiceCorrectionScreen(
     
     var recognizedText by remember { mutableStateOf("") }
     var selectedLang by remember { mutableStateOf("en-US") }
+    var translateTo by remember { mutableStateOf("ar-SA") }
+    var translation by remember { mutableStateOf<String?>(null) }
+    var isTranslating by remember { mutableStateOf(false) }
     var onlineDefinition by remember { mutableStateOf<String?>(null) }
     var isSearchingOnline by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(recognizedText, selectedLang, translateTo) {
+        translation = null
+        if (recognizedText.isBlank()) return@LaunchedEffect
+        isTranslating = true
+        translation = Translator.translate(recognizedText, selectedLang, translateTo)
+        isTranslating = false
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val data = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-        val text = data?.get(0) ?: ""
+        val text = data?.firstOrNull().orEmpty()
         recognizedText = text
         onlineDefinition = null
         if (text.isNotBlank()) {
             onSpeak(text, selectedLang)
             val matchingInDb = vocads.any { it.word.equals(text, ignoreCase = true) || it.definition.equals(text, ignoreCase = true) }
-            if (!matchingInDb) {
+            if (!matchingInDb && LanguageLocales.languageCode(selectedLang) == "en") {
                 scope.launch {
                     isSearchingOnline = true
                     val res = fetchDefinition(text)
@@ -101,21 +140,13 @@ fun VoiceCorrectionScreen(
             Text("Speak to check your pronunciation", style = MaterialTheme.typography.titleMedium, color = Color.White)
             Spacer(Modifier.height(12.dp))
             
-            Text("Target Language:", style = MaterialTheme.typography.labelSmall, color = QuizeeSecondaryText)
+            Text("I speak:", style = MaterialTheme.typography.labelSmall, color = QuizeeSecondaryText)
             Spacer(Modifier.height(4.dp))
-            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(TopPopularLanguages) { (name, code) ->
-                    FilterChip(
-                        selected = selectedLang == code,
-                        onClick = { selectedLang = code },
-                        label = { Text(name, fontSize = 11.sp, color = if (selectedLang == code) Color.Black else Color.White) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = QuizeeAccent,
-                            containerColor = Color(0xFF1E2235)
-                        )
-                    )
-                }
-            }
+            LanguageChipRow(selectedLang) { selectedLang = it }
+            Spacer(Modifier.height(10.dp))
+            Text("Translate to:", style = MaterialTheme.typography.labelSmall, color = QuizeeSecondaryText)
+            Spacer(Modifier.height(4.dp))
+            LanguageChipRow(translateTo) { translateTo = it }
 
             Spacer(Modifier.height(16.dp))
             
@@ -146,6 +177,29 @@ fun VoiceCorrectionScreen(
                                     textAlign = TextAlign.Center, 
                                     color = Color.White
                                 )
+                                Spacer(Modifier.height(14.dp))
+                                if (isTranslating) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), color = QuizeeAccent, strokeWidth = 2.dp)
+                                } else if (translation != null) {
+                                    Text("Translation", style = MaterialTheme.typography.labelSmall, color = QuizeeSecondaryText)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            translation!!,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            color = QuizeeToolLight,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        IconButton(onClick = { onSpeak(translation!!, translateTo) }) {
+                                            Icon(Icons.AutoMirrored.Filled.VolumeUp, "Listen to translation", tint = QuizeeAccent)
+                                        }
+                                    }
+                                } else if (LanguageLocales.languageCode(selectedLang) == LanguageLocales.languageCode(translateTo)) {
+                                    Text("Pick a different language to translate to.", color = QuizeeSecondaryText, fontSize = 12.sp)
+                                } else {
+                                    Text("No translation available (check your connection).", color = QuizeeSecondaryText, fontSize = 12.sp)
+                                }
                                 Spacer(Modifier.height(14.dp))
                                 Button(
                                     onClick = { onSpeak(recognizedText, selectedLang) },
@@ -179,7 +233,7 @@ fun VoiceCorrectionScreen(
                             val defLang = proj?.toLanguage ?: selectedLang
 
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2235)),
+                                colors = CardDefaults.cardColors(containerColor = QuizeeCardBg),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -209,7 +263,7 @@ fun VoiceCorrectionScreen(
                     } else {
                         item {
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2235)),
+                                colors = CardDefaults.cardColors(containerColor = QuizeeCardBg),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -270,7 +324,7 @@ fun VoiceCorrectionScreen(
 @Composable
 fun PassiveListeningScreen(
     viewModel: VocadViewModel, 
-    onSpeak: (String, String?) -> Unit, 
+    onSpeakAndWait: suspend (String, String?) -> Unit,
     onBack: () -> Unit
 ) {
     val vocads by viewModel.allVocadsState.collectAsState()
@@ -278,46 +332,32 @@ fun PassiveListeningScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(0) }
 
-    var selectedWordLang by remember { mutableStateOf("English") }
-    var selectedDefLang by remember { mutableStateOf("Arabic") }
+    // null = use the language saved in the word's project
+    var wordLangOverride by remember { mutableStateOf<String?>(null) }
+    var defLangOverride by remember { mutableStateOf<String?>(null) }
 
-    val currentVocad = if (vocads.isNotEmpty() && currentIndex < vocads.size) vocads[currentIndex] else null
+    val safeIndex = if (vocads.isEmpty()) 0 else currentIndex.coerceIn(0, vocads.size - 1)
+    val currentVocad = vocads.getOrNull(safeIndex)
     val currentProject = remember(currentVocad, projects) {
         projects.find { it.id == currentVocad?.projectId }
     }
 
-    LaunchedEffect(currentProject) {
-        if (currentProject != null) {
-            val fromL = if (currentProject.fromLanguage == "en") "English" else currentProject.fromLanguage
-            val toL = if (currentProject.toLanguage == "en") "Arabic" else currentProject.toLanguage
-            selectedWordLang = fromL
-            selectedDefLang = toL
-        }
-    }
+    LaunchedEffect(isPlaying, safeIndex, vocads, projects, wordLangOverride, defLangOverride) {
+        if (!isPlaying) return@LaunchedEffect
+        val vocad = vocads.getOrNull(safeIndex) ?: return@LaunchedEffect
+        val project = projects.find { it.id == vocad.projectId }
+        val wordLang = wordLangOverride ?: project?.fromLanguage
+        var defLang = defLangOverride ?: project?.toLanguage
+        // Same language on both sides: let the text's script decide instead of forcing one voice.
+        if (defLangOverride == null && wordLang != null && defLang != null &&
+            LanguageLocales.languageCode(wordLang) == LanguageLocales.languageCode(defLang)
+        ) defLang = null
 
-    LaunchedEffect(isPlaying, currentIndex, vocads, projects, selectedWordLang, selectedDefLang) {
-        if (isPlaying && vocads.isNotEmpty()) {
-            val vocad = vocads[currentIndex]
-            val project = projects.find { it.id == vocad.projectId }
-            val wordLang = selectedWordLang.ifBlank { project?.fromLanguage ?: "English" }
-            val defLang = selectedDefLang.ifBlank { project?.toLanguage ?: "Arabic" }
-
-            // Speak word in source language
-            onSpeak(vocad.word, wordLang)
-            delay(2800)
-            if (!isPlaying) return@LaunchedEffect
-            
-            // Speak definition in target language
-            onSpeak(vocad.definition, defLang)
-            delay(3500)
-            if (!isPlaying) return@LaunchedEffect
-            
-            if (currentIndex < vocads.size - 1) {
-                currentIndex++
-            } else {
-                currentIndex = 0 // Loop back
-            }
-        }
+        onSpeakAndWait(vocad.word, wordLang)
+        delay(600)
+        onSpeakAndWait(vocad.definition, defLang)
+        delay(900)
+        currentIndex = if (safeIndex < vocads.size - 1) safeIndex + 1 else 0
     }
 
     Scaffold(
@@ -338,18 +378,25 @@ fun PassiveListeningScreen(
             if (currentProject != null) {
                 Spacer(Modifier.height(8.dp))
                 Surface(
-                    color = Color(0xFF1E2235),
+                    color = QuizeeCardBg,
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
                         "${currentProject.name} (${currentProject.fromLanguage} \u2192 ${currentProject.toLanguage})",
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        color = QuizeeAccent,
+                        color = QuizeeToolSky,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
+
+            Spacer(Modifier.height(12.dp))
+            Text("Words language (default: project)", style = MaterialTheme.typography.labelSmall, color = QuizeeSecondaryText, modifier = Modifier.fillMaxWidth())
+            LanguageChipRow(wordLangOverride ?: currentProject?.fromLanguage.orEmpty()) { wordLangOverride = it }
+            Spacer(Modifier.height(6.dp))
+            Text("Meanings language (default: project)", style = MaterialTheme.typography.labelSmall, color = QuizeeSecondaryText, modifier = Modifier.fillMaxWidth())
+            LanguageChipRow(defLangOverride ?: currentProject?.toLanguage.orEmpty()) { defLangOverride = it }
 
             Spacer(Modifier.weight(1f))
             
@@ -369,7 +416,7 @@ fun PassiveListeningScreen(
                         }
                     }
                 }
-                Text("${currentIndex + 1} / ${vocads.size}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 16.dp), color = QuizeeSecondaryText)
+                Text("${safeIndex + 1} / ${vocads.size}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 16.dp), color = QuizeeSecondaryText)
             } else {
                 Text("No words found in your projects.", color = Color.White)
             }
@@ -378,7 +425,7 @@ fun PassiveListeningScreen(
             
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = { if (currentIndex > 0) currentIndex-- else if (vocads.isNotEmpty()) currentIndex = vocads.size - 1 },
+                    onClick = { if (safeIndex > 0) currentIndex = safeIndex - 1 else if (vocads.isNotEmpty()) currentIndex = vocads.size - 1 },
                     enabled = vocads.isNotEmpty()
                 ) {
                     Icon(Icons.Default.SkipPrevious, null, Modifier.size(36.dp), tint = Color.White)
@@ -395,7 +442,7 @@ fun PassiveListeningScreen(
                 }
                 
                 IconButton(
-                    onClick = { if (currentIndex < vocads.size - 1) currentIndex++ else currentIndex = 0 },
+                    onClick = { currentIndex = if (safeIndex < vocads.size - 1) safeIndex + 1 else 0 },
                     enabled = vocads.isNotEmpty()
                 ) {
                     Icon(Icons.Default.SkipNext, null, Modifier.size(36.dp), tint = Color.White)

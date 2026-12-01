@@ -4,14 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vocards.data.Project
 import com.example.vocards.data.Vocad
+import com.example.vocards.data.VocabImportParser
 import com.example.vocards.data.VocadRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -62,6 +62,7 @@ class VocadViewModel(
             initialValue = emptyList()
         )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val projectProgress: StateFlow<Map<Int, Float>> =
         repository.getAllProjectsStream().flatMapLatest { projects ->
             val flows = projects.map { project ->
@@ -106,94 +107,61 @@ class VocadViewModel(
         }
     }
 
-    fun importAsNewProject(rawText: String, projectName: String, fromLang: String = "English", toLang: String = "Arabic") {
-        viewModelScope.launch {
-            val projectId = repository.insertProject(Project(name = projectName, fromLanguage = fromLang, toLanguage = toLang)).toInt()
-            importVocads(rawText, projectId)
+    /**
+     * Imports [rawText] into [targetProjectId], or into a new project called [projectName] when it is null.
+     * Returns the number of imported words; throws if nothing could be imported.
+     */
+    suspend fun importText(
+        rawText: String,
+        projectName: String,
+        fromLang: String,
+        toLang: String,
+        targetProjectId: Int?
+    ): Int {
+        val words = VocabImportParser.parse(rawText, targetProjectId ?: 0)
+        if (words.isEmpty()) throw IllegalStateException("No words found")
+        val id = targetProjectId
+            ?: repository.insertProject(Project(name = projectName, fromLanguage = fromLang, toLanguage = toLang)).toInt()
+        words.forEach { repository.insertVocad(it.copy(projectId = id)) }
+        return words.size
+    }
+
+    /** Downloads [url] (https only) and imports it like [importText]. */
+    suspend fun importUrl(
+        url: String,
+        projectName: String,
+        fromLang: String,
+        toLang: String,
+        targetProjectId: Int?
+    ): Int {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true)) throw IllegalArgumentException("Only https:// links are supported")
+        val content = withContext(Dispatchers.IO) { downloadText(trimmed) }
+        return importText(content, projectName, fromLang, toLang, targetProjectId)
+    }
+
+    private fun downloadText(url: String): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.inputStream.bufferedReader().use { reader ->
+                val buffer = CharArray(8 * 1024)
+                val sb = StringBuilder()
+                while (true) {
+                    val n = reader.read(buffer)
+                    if (n < 0) break
+                    sb.append(buffer, 0, n)
+                    if (sb.length > MAX_IMPORT_CHARS) throw IllegalStateException("Import too large")
+                }
+                return sb.toString()
+            }
+        } finally {
+            conn.disconnect()
         }
     }
 
-    fun importVocads(rawText: String, projectId: Int) {
-        viewModelScope.launch {
-            val targetId = if (projectId == -1) {
-                repository.insertProject(Project(name = "Imported Mission")).toInt()
-            } else projectId
-
-            val trimmedText = rawText.trim()
-            if (trimmedText.startsWith("{") || trimmedText.startsWith("[")) {
-                try {
-                    val array = if (trimmedText.startsWith("[")) {
-                        JSONArray(trimmedText)
-                    } else {
-                        val json = JSONObject(trimmedText)
-                        json.optJSONArray("words") ?: json.optJSONArray("vocads") ?: JSONArray()
-                    }
-                    
-                    for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        val word = obj.optString("word", obj.optString("term", ""))
-                        val definition = obj.optString("definition", obj.optString("meaning", ""))
-                        if (word.isNotBlank() && definition.isNotBlank()) {
-                            repository.insertVocad(Vocad(
-                                projectId = targetId,
-                                word = word,
-                                definition = definition,
-                                example = obj.optString("example", "").ifBlank { null }
-                            ))
-                        }
-                    }
-                    return@launch
-                } catch (e: Exception) { }
-            }
-
-            val lines = rawText.lines().map { it.trim() }.filter { it.isNotBlank() }
-            for (line in lines) {
-                val separators = listOf(" - ", "\t", ":", ",")
-                val bestSeparator = separators.maxByOrNull { line.split(it).size } ?: " - "
-                val parts = line.split(bestSeparator)
-                
-                if (parts.size >= 2) {
-                    val word = parts[0].trim()
-                    val definition = parts[1].trim()
-                    if (word.isNotBlank() && definition.isNotBlank()) {
-                        repository.insertVocad(Vocad(
-                            projectId = targetId,
-                            word = word,
-                            definition = definition,
-                            example = if (parts.size > 2) parts[2].trim() else null
-                        ))
-                    }
-                }
-            }
-        }
-    }
-
-    fun registerUser(email: String, status: String) {
-        viewModelScope.launch {
-            // Mock registration call
-            try {
-                withContext(Dispatchers.IO) {
-                    val url = URL("https://mock-registration-service.com/register?email=$email&status=$status")
-                    val conn = url.openConnection() as HttpURLConnection
-                    conn.requestMethod = "POST"
-                    conn.responseCode
-                }
-            } catch (e: Exception) { }
-        }
-    }
-
-    fun importFromUrl(url: String, projectName: String, fromLang: String = "English", toLang: String = "Arabic") {
-        viewModelScope.launch {
-            try {
-                _isGenerating.value = true
-                val content = withContext(Dispatchers.IO) {
-                    URL(url).readText()
-                }
-                importAsNewProject(content, projectName, fromLang, toLang)
-            } catch (e: Exception) {
-            } finally {
-                _isGenerating.value = false
-            }
-        }
+    private companion object {
+        const val MAX_IMPORT_CHARS = 2_000_000
     }
 }

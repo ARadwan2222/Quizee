@@ -2,20 +2,40 @@ package com.example.vocards.ui
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 class TtsManager(context: Context) {
     private var tts: TextToSpeech? = null
-    private var isInitialized = false
+    @Volatile private var isInitialized = false
     private var pendingText: Pair<String, String?>? = null
     private var currentLocale: Locale = Locale.US
+    private val reportedMissing = mutableSetOf<String>()
+    private val waiters = ConcurrentHashMap<String, () -> Unit>()
+    private val counter = AtomicInteger()
+
+    /** Called once per language when the TTS engine has no voice for it. */
+    var onVoiceUnavailable: ((String) -> Unit)? = null
 
     init {
         tts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) { utteranceId?.let { waiters.remove(it)?.invoke() } }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { utteranceId?.let { waiters.remove(it)?.invoke() } }
+                    override fun onError(utteranceId: String?, errorCode: Int) { utteranceId?.let { waiters.remove(it)?.invoke() } }
+                })
                 isInitialized = true
-                applyLocaleForLanguage(currentLocale.language)
+                applyLocaleForLanguage(currentLocale.toLanguageTag())
                 pendingText?.let { (text, lang) ->
                     speak(text, lang)
                     pendingText = null
@@ -60,40 +80,18 @@ class TtsManager(context: Context) {
         }
     }
 
-    fun getCandidateLocales(langInput: String): List<Locale> {
-        val clean = langInput.lowercase().trim()
-        return when (clean) {
-            "arabic", "ar", "ar-sa" -> listOf(Locale.forLanguageTag("ar-SA"), Locale.forLanguageTag("ar-EG"), Locale.forLanguageTag("ar"))
-            "spanish", "es", "es-es" -> listOf(Locale.forLanguageTag("es-ES"), Locale.forLanguageTag("es-US"), Locale.forLanguageTag("es-MX"), Locale.forLanguageTag("es"))
-            "french", "fr", "fr-fr" -> listOf(Locale.forLanguageTag("fr-FR"), Locale.forLanguageTag("fr-CA"), Locale.forLanguageTag("fr"))
-            "german", "de", "de-de" -> listOf(Locale.forLanguageTag("de-DE"), Locale.forLanguageTag("de"))
-            "italian", "it", "it-it" -> listOf(Locale.forLanguageTag("it-IT"), Locale.forLanguageTag("it"))
-            "chinese", "zh", "zh-cn" -> listOf(Locale.forLanguageTag("zh-CN"), Locale.forLanguageTag("zh-TW"), Locale.forLanguageTag("zh"))
-            "japanese", "ja", "ja-jp" -> listOf(Locale.forLanguageTag("ja-JP"), Locale.forLanguageTag("ja"))
-            "korean", "ko", "ko-kr" -> listOf(Locale.forLanguageTag("ko-KR"), Locale.forLanguageTag("ko"))
-            "russian", "ru", "ru-ru" -> listOf(Locale.forLanguageTag("ru-RU"), Locale.forLanguageTag("ru"))
-            "hindi", "hi", "hi-in" -> listOf(Locale.forLanguageTag("hi-IN"), Locale.forLanguageTag("hi"))
-            "portuguese", "pt", "pt-pt" -> listOf(Locale.forLanguageTag("pt-PT"), Locale.forLanguageTag("pt-BR"), Locale.forLanguageTag("pt"))
-            "turkish", "tr", "tr-tr" -> listOf(Locale.forLanguageTag("tr-TR"), Locale.forLanguageTag("tr"))
-            "dutch", "nl" -> listOf(Locale.forLanguageTag("nl-NL"), Locale.forLanguageTag("nl"))
-            "greek", "el" -> listOf(Locale.forLanguageTag("el-GR"), Locale.forLanguageTag("el"))
-            "hebrew", "he" -> listOf(Locale.forLanguageTag("he-IL"), Locale.forLanguageTag("he"))
-            "thai", "th" -> listOf(Locale.forLanguageTag("th-TH"), Locale.forLanguageTag("th"))
-            "vietnamese", "vi" -> listOf(Locale.forLanguageTag("vi-VN"), Locale.forLanguageTag("vi"))
-            "english", "en", "en-us" -> listOf(Locale.US, Locale.UK, Locale.forLanguageTag("en"))
-            else -> listOf(Locale.forLanguageTag(clean))
-        }
-    }
+    fun getCandidateLocales(langInput: String): List<Locale> = LanguageLocales.candidates(langInput)
 
-    private fun applyLocaleForLanguage(langInput: String) {
-        val candidates = getCandidateLocales(langInput)
-        for (loc in candidates) {
+    /** Returns true when the engine accepted one of the language's locales. */
+    private fun applyLocaleForLanguage(langInput: String): Boolean {
+        for (loc in getCandidateLocales(langInput)) {
             val res = tts?.setLanguage(loc)
             if (res != null && res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                return
+                return true
             }
         }
         Log.w("TtsManager", "TTS engine missing voice data for language: $langInput")
+        return false
     }
 
     fun setLanguage(langCode: String) {
@@ -103,19 +101,77 @@ class TtsManager(context: Context) {
         }
     }
 
-    fun speak(text: String, lang: String? = null) {
-        if (isInitialized) {
-            val detectedScriptLang = detectLanguageFromScript(text)
-            val effectiveLang = detectedScriptLang ?: lang ?: currentLocale.language
-            applyLocaleForLanguage(effectiveLang)
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "VocardsTTS")
-        } else {
-            pendingText = Pair(text, lang)
+    /**
+     * Picks the language to read [text] in. The selected language wins, except when it is a
+     * Latin-script language but the text is clearly another script (Arabic, Cyrillic, CJK...).
+     * Projects often store "en" for both sides, and reading Arabic with an English voice is garbage.
+     */
+    private fun effectiveLanguage(text: String, lang: String?): String {
+        val explicit = lang?.takeIf { it.isNotBlank() }
+        val detected = detectLanguageFromScript(text)
+        return when {
+            explicit == null -> detected ?: currentLocale.toLanguageTag()
+            detected != null && LanguageLocales.languageCode(explicit) in LATIN_SCRIPT_LANGUAGES -> detected
+            else -> explicit
         }
+    }
+
+    /** Starts speaking; returns false when nothing was spoken (no voice for the language). */
+    private fun speakInternal(text: String, lang: String?, utteranceId: String): Boolean {
+        val effectiveLang = effectiveLanguage(text, lang)
+        if (!applyLocaleForLanguage(effectiveLang)) {
+            // Don't read it with whatever voice was set last: that would be mispronounced.
+            if (reportedMissing.add(effectiveLang)) onVoiceUnavailable?.invoke(effectiveLang)
+            return false
+        }
+        return tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) == TextToSpeech.SUCCESS
+    }
+
+    /** Speaks [text] in [lang] (a language name, code or tag). */
+    fun speak(text: String, lang: String? = null) {
+        if (!isInitialized) {
+            pendingText = Pair(text, lang)
+            return
+        }
+        speakInternal(text, lang, "VocardsTTS-${counter.incrementAndGet()}")
+    }
+
+    /**
+     * Speaks [text] and returns when it has finished (or immediately if it can't be spoken).
+     * Cancelling the caller stops the speech.
+     */
+    suspend fun speakAndAwait(text: String, lang: String?) {
+        withTimeoutOrNull(3_000) { while (!isInitialized) delay(50) } ?: return
+        val id = "VocardsTTS-${counter.incrementAndGet()}"
+        withTimeoutOrNull(MAX_UTTERANCE_MS) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                waiters[id] = { if (cont.isActive) cont.resume(Unit) }
+                cont.invokeOnCancellation {
+                    waiters.remove(id)
+                    tts?.stop()
+                }
+                if (!speakInternal(text, lang, id)) {
+                    waiters.remove(id)
+                    if (cont.isActive) cont.resume(Unit)
+                }
+            }
+        }
+        waiters.remove(id)
+    }
+
+    fun stop() {
+        tts?.stop()
     }
 
     fun shutDown() {
         tts?.stop()
         tts?.shutdown()
+    }
+
+    private companion object {
+        const val MAX_UTTERANCE_MS = 30_000L
+        val LATIN_SCRIPT_LANGUAGES = setOf(
+            "en", "es", "fr", "de", "it", "pt", "tr", "nl", "pl", "sv", "id", "ms", "vi"
+        )
     }
 }

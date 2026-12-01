@@ -68,6 +68,15 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         ttsManager = TtsManager(this)
+        ttsManager.onVoiceUnavailable = { lang ->
+            runOnUiThread {
+                android.widget.Toast.makeText(
+                    this,
+                    "No $lang voice installed. Add it in Settings > Text-to-speech output.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
@@ -97,7 +106,6 @@ class MainActivity : ComponentActivity() {
                     composable("welcome") {
                         WelcomeScreen(onContinue = { email ->
                             profileViewModel.saveEmail(email)
-                            vocadViewModel.registerUser(email, "Verified")
                             profileViewModel.completeWelcome()
                             navController.navigate("projects") { popUpTo("welcome") { inclusive = true } } 
                         })
@@ -146,7 +154,7 @@ class MainActivity : ComponentActivity() {
                     composable("passive_listening") {
                         PassiveListeningScreen(
                             viewModel = vocadViewModel,
-                            onSpeak = { text, lang -> ttsManager.speak(text, lang) },
+                            onSpeakAndWait = { text, lang -> ttsManager.speakAndAwait(text, lang) },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -190,7 +198,6 @@ fun ProjectListScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
-    var showDonePopup by remember { mutableStateOf(false) }
     var projectToDelete by remember { mutableStateOf<Project?>(null) }
     var currentTab by remember { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
@@ -205,20 +212,12 @@ fun ProjectListScreen(
         projectWords.any { it.word.contains(searchQuery, ignoreCase = true) }
     }
 
-    val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            val text = FileImportHelper.extractText(context, it)
-            if (text != null) {
-                viewModel.importAsNewProject(text, "Imported Mission", "English", "Arabic")
-                showDonePopup = true
-            }
-        }
-    }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         containerColor = QuizeeDarkBg,
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF1E2235), contentColor = Color.White) {
+            NavigationBar(containerColor = QuizeeCardBg, contentColor = Color.White) {
                 NavigationBarItem(selected = currentTab == 0, onClick = { currentTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Home") })
                 NavigationBarItem(selected = false, onClick = { showAddDialog = true }, icon = { Icon(Icons.Default.Add, null) }, label = { Text("Create") })
                 NavigationBarItem(selected = currentTab == 1, onClick = { currentTab = 1 }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text("Library") })
@@ -230,7 +229,7 @@ fun ProjectListScreen(
             item {
                 Spacer(Modifier.height(48.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(modifier = Modifier.weight(1f).height(50.dp), shape = CircleShape, color = Color(0xFF1E2235)) {
+                    Surface(modifier = Modifier.weight(1f).height(50.dp), shape = CircleShape, color = QuizeeCardBg) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
                             Icon(Icons.Default.Search, null, tint = QuizeeSecondaryText)
                             Spacer(Modifier.width(12.dp))
@@ -283,9 +282,9 @@ fun ProjectListScreen(
                 item { Text("For your next study session", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        item { StudyToolCard("Voice Check", Icons.Default.Mic, Color(0xFFE91E63)) { navController.navigate("voice_correction") } }
-                        item { StudyToolCard("Passive", Icons.Default.Headset, Color(0xFF2196F3)) { navController.navigate("passive_listening") } }
-                        item { StudyToolCard("Glance", Icons.Default.PhonelinkLock, Color(0xFF795548)) { navController.navigate("lock_screen_preview") } }
+                        item { StudyToolCard("Voice Check", Icons.Default.Mic, QuizeeToolSky) { navController.navigate("voice_correction") } }
+                        item { StudyToolCard("Passive", Icons.Default.Headset, QuizeeToolBlue) { navController.navigate("passive_listening") } }
+                        item { StudyToolCard("Glance", Icons.Default.PhonelinkLock, QuizeeToolLight) { navController.navigate("lock_screen_preview") } }
                     }
                 }
             } else {
@@ -298,18 +297,14 @@ fun ProjectListScreen(
         if (showAddDialog) AddProjectDialog(onDismiss = { showAddDialog = false }, onConfirm = { n, d, f, t -> viewModel.addProject(n, d, f, t); showAddDialog = false })
         if (showImportDialog) {
             ImportDialog(
+                viewModel = viewModel,
+                targetProjectId = null,
                 onDismiss = { showImportDialog = false },
-                onPaste = { text, from, to -> viewModel.importAsNewProject(text, "Imported", from, to); showImportDialog = false; showDonePopup = true },
-                onPickFile = { filePickerLauncher.launch(arrayOf("text/plain", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword", "application/json")) },
-                onUrlImport = { url, from, to ->
-                    viewModel.importFromUrl(url, "Web Mission", from, to)
+                onImported = { count ->
                     showImportDialog = false
-                    showDonePopup = true
+                    android.widget.Toast.makeText(context, "Imported $count words", android.widget.Toast.LENGTH_SHORT).show()
                 }
             )
-        }
-        if (showDonePopup) {
-            AlertDialog(onDismissRequest = { showDonePopup = false }, title = { Text("Done!") }, text = { Text("Imported successfully.") }, confirmButton = { Button(onClick = { showDonePopup = false }) { Text("Great") } })
         }
         if (projectToDelete != null) {
             AlertDialog(onDismissRequest = { projectToDelete = null }, title = { Text("Delete?") }, text = { Text("Delete '${projectToDelete?.name}'?") }, 
@@ -323,7 +318,7 @@ fun ProjectListScreen(
 @Composable
 fun RecentsItem(project: Project, onDelete: () -> Unit, onClick: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().clickable { onClick() }, verticalAlignment = Alignment.CenterVertically) {
-        Surface(modifier = Modifier.size(60.dp), shape = RoundedCornerShape(12.dp), color = Color(0xFF1E2235)) {
+        Surface(modifier = Modifier.size(60.dp), shape = RoundedCornerShape(12.dp), color = QuizeeCardBg) {
             Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Style, null, tint = QuizeeAccent, modifier = Modifier.size(28.dp)) }
         }
         Spacer(Modifier.width(16.dp))
@@ -337,21 +332,21 @@ fun RecentsItem(project: Project, onDelete: () -> Unit, onClick: () -> Unit) {
 
 @Composable
 fun FeaturedMissionCard(title: String, subtitle: String, buttonText: String, onClick: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF161B30)), border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = QuizeeCardBg), border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))) {
         Column(Modifier.padding(24.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Icon(Icons.Default.AutoAwesome, null, tint = QuizeeAccent, modifier = Modifier.size(48.dp)); Icon(Icons.Default.MoreVert, null, tint = Color.White) }
             Spacer(Modifier.height(16.dp))
             Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(subtitle, color = QuizeeSecondaryText, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(24.dp))
-            Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(56.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2D334D))) { Text(buttonText, color = Color.White, fontWeight = FontWeight.Bold) }
+            Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(56.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = QuizeeAccent)) { Text(buttonText, color = Color.White, fontWeight = FontWeight.Bold) }
         }
     }
 }
 
 @Composable
 fun StudyToolCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.width(160.dp).height(120.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF161B30))) {
+    Card(onClick = onClick, modifier = Modifier.width(160.dp).height(120.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = QuizeeCardBg)) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, Modifier.size(32.dp), tint = color)
             Spacer(Modifier.height(12.dp))
@@ -367,15 +362,8 @@ fun VocadApp(viewModel: VocadViewModel, profileViewModel: ProfileViewModel, onSt
     val projects by viewModel.projectsState.collectAsState()
     val projectId by viewModel.selectedProjectId.collectAsState()
     var showImportDialog by remember { mutableStateOf(false) }
-    var showDonePopup by remember { mutableStateOf(false) }
     var showSplitDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            val text = FileImportHelper.extractText(context, it)
-            if (text != null && projectId != null) { viewModel.importVocads(text, projectId!!); showDonePopup = true }
-        }
-    }
     val currentProject = projects.find { it.id == projectId }
 
     Scaffold(containerColor = QuizeeDarkBg, topBar = { TopAppBar(title = { Text(currentProject?.name ?: "", color = Color.White) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) } }, actions = { IconButton(onClick = { showImportDialog = true }) { Icon(Icons.Default.FileUpload, null, tint = Color.White) }; IconButton(onClick = { showSplitDialog = true }) { Icon(Icons.Default.Layers, null, tint = Color.White) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { padding ->
@@ -394,16 +382,57 @@ fun VocadApp(viewModel: VocadViewModel, profileViewModel: ProfileViewModel, onSt
                     }
                 }
             }
-            item { Text("Study Modes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White) }
-            item { ActionItem(Icons.Default.Style, "Flashcards") { onStartQuiz(QuizMode.FLASHCARDS, projectId!!, null, false, false) } }
-            item { ActionItem(Icons.Default.Autorenew, "Learn") { onStartQuiz(QuizMode.LEARN, projectId!!, null, false, false) } }
-            item { ActionItem(Icons.Default.Description, "Test") { onStartQuiz(QuizMode.MEANING, projectId!!, null, false, false) } }
-            item { ActionItem(Icons.Default.GridView, "Blocks Game") { onStartQuiz(QuizMode.BLOCKS, projectId!!, null, false, false) } }
+            item {
+                Column {
+                    Text("${vocads.size} words", color = QuizeeSecondaryText, fontWeight = FontWeight.Medium)
+                    currentProject?.let { Text("${it.fromLanguage} \u2192 ${it.toLanguage}", color = QuizeeSecondaryText, fontSize = 13.sp) }
+                }
+            }
+            val id = projectId
+            val modes = listOf(
+                Triple("Flashcards", Icons.Default.Style, QuizMode.FLASHCARDS),
+                Triple("Learn", Icons.Default.Autorenew, QuizMode.LEARN),
+                Triple("Test", Icons.Default.Description, QuizMode.MEANING),
+                Triple("Reverse test", Icons.Default.SwapHoriz, QuizMode.REVERSE),
+                Triple("Writing", Icons.Default.Edit, QuizMode.WRITING),
+                Triple("Blocks", Icons.Default.GridView, QuizMode.BLOCKS)
+            )
+            val modeColors = listOf(QuizeeToolBlue, QuizeeToolSky, QuizeeToolLight, QuizeeAccent, QuizeeToolSky, QuizeeToolBlue)
+            items(modes.size) { i ->
+                val (title, icon, mode) = modes[i]
+                ModeRow(icon, title, modeColors[i], enabled = id != null && vocads.isNotEmpty()) { id?.let { onStartQuiz(mode, it, null, false, false) } }
+            }
             item { Spacer(Modifier.height(32.dp)) }
         }
         if (showSplitDialog) { QuizSettingsDialog(title = "Split Mission", onDismiss = { showSplitDialog = false }, onStart = { limit, _ -> projectId?.let { onStartQuiz(QuizMode.LEARN, it, limit, false, false) }; showSplitDialog = false }) }
-        if (showImportDialog) { ImportDialog(onDismiss = { showImportDialog = false }, onPaste = { text, from, to -> viewModel.importVocads(text, projectId!!); showImportDialog = false; showDonePopup = true }, onPickFile = { filePickerLauncher.launch(arrayOf("text/plain", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword", "application/json")) }, onUrlImport = { url, from, to -> viewModel.importFromUrl(url, "Web Mission", from, to); showImportDialog = false; showDonePopup = true }) }
-        if (showDonePopup) { AlertDialog(onDismissRequest = { showDonePopup = false }, title = { Text("Done!") }, text = { Text("Missions updated.") }, confirmButton = { Button(onClick = { showDonePopup = false }) { Text("Great") } }) }
+        if (showImportDialog) {
+            ImportDialog(
+                viewModel = viewModel,
+                targetProjectId = projectId,
+                onDismiss = { showImportDialog = false },
+                onImported = { count ->
+                    showImportDialog = false
+                    android.widget.Toast.makeText(context, "Added $count words", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun ModeRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, tint: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().height(64.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = QuizeeCardBg, disabledContainerColor = QuizeeCardBg.copy(alpha = 0.5f))
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = if (enabled) tint else QuizeeSecondaryText, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(20.dp))
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
     }
 }
 
@@ -433,16 +462,6 @@ fun LanguageSelector(label: String, selected: String, onSelect: (String) -> Unit
 }
 
 @Composable
-fun ImportDialog(onDismiss: () -> Unit, onPaste: (String, String, String) -> Unit, onPickFile: () -> Unit, onUrlImport: (String, String, String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf(0) }
-    var fromLang by remember { mutableStateOf("English") }
-    var toLang by remember { mutableStateOf("Arabic") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Bulk Import") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { TabRow(selectedTabIndex = mode, containerColor = Color.Transparent) { Tab(selected = mode == 0, onClick = { mode = 0 }, text = { Text("Paste") }); Tab(selected = mode == 1, onClick = { mode = 1 }, text = { Text("URL") }) }; Row { LanguageSelector("From", fromLang, { fromLang = it }, Modifier.weight(1f)); LanguageSelector("To", toLang, { toLang = it }, Modifier.weight(1f)) }; if (mode == 0) { OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Text") }, modifier = Modifier.height(150.dp)); Button(onClick = onPickFile, modifier = Modifier.fillMaxWidth()) { Text("Select File") } } else { OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL") }) } } }, confirmButton = { Button(onClick = { if (mode == 0) onPaste(text, fromLang, toLang) else onUrlImport(url, fromLang, toLang) }) { Text("Import") } }, dismissButton = { TextButton(onClick = { onDismiss() }) { Text("Cancel") } })
-}
-
-@Composable
 fun QuizSettingsDialog(title: String, onDismiss: () -> Unit, onStart: (Int?, Boolean) -> Unit) {
     var limit by remember { mutableStateOf("10") }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { OutlinedTextField(value = limit, onValueChange = { limit = it }, label = { Text("Limit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)) }, confirmButton = { Button(onClick = { onStart(limit.toIntOrNull(), false) }) { Text("Start") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
@@ -457,14 +476,28 @@ fun AddVocadDialog(onDismiss: () -> Unit, onConfirm: (String, String, String?) -
 }
 
 suspend fun fetchDefinition(word: String): Pair<String, String?>? = withContext(Dispatchers.IO) {
+    val trimmed = word.trim()
+    if (trimmed.isEmpty()) return@withContext null
+    var conn: HttpURLConnection? = null
     try {
-        val url = URL("https://api.dictionaryapi.dev/api/v2/entries/en/$word")
-        val conn = url.openConnection() as HttpURLConnection
-        if (conn.responseCode == 200) {
-            val res = conn.inputStream.bufferedReader().readText()
-            val entry = JSONArray(res).getJSONObject(0)
-            val def = entry.getJSONArray("meanings").getJSONObject(0).getJSONArray("definitions").getJSONObject(0)
-            Pair(def.getString("definition"), def.optString("example", null))
-        } else null
-    } catch (e: Exception) { null }
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8").replace("+", "%20")
+        conn = (URL("https://api.dictionaryapi.dev/api/v2/entries/en/$encoded").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 8_000
+        }
+        if (conn.responseCode != 200) return@withContext null
+        val res = conn.inputStream.bufferedReader().use { it.readText() }
+        val def = JSONArray(res).optJSONObject(0)
+            ?.optJSONArray("meanings")?.optJSONObject(0)
+            ?.optJSONArray("definitions")?.optJSONObject(0)
+            ?: return@withContext null
+        val definition = def.optString("definition").ifBlank { return@withContext null }
+        Pair(definition, def.optString("example").ifBlank { null })
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    } finally {
+        conn?.disconnect()
+    }
 }

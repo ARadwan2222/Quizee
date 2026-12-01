@@ -2,6 +2,7 @@ package com.example.vocards.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vocards.data.StreakCalculator
 import com.example.vocards.data.Vocad
 import com.example.vocards.data.VocadRepository
 import kotlinx.coroutines.flow.*
@@ -20,7 +21,7 @@ data class QuizUiState(
     val isAnswerCorrect: Boolean? = null,
     val showResult: Boolean = false,
     val score: Int = 0,
-    val wrongAnswers: MutableList<Vocad> = mutableListOf()
+    val wrongAnswers: List<Vocad> = emptyList()
 )
 
 class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
@@ -122,33 +123,33 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
     }
 
     fun submitWritingAnswer(answer: String) {
-        val currentState = _uiState.value
-        val currentVocad = currentState.vocads[currentState.currentIndex]
-        val isCorrect = answer.trim().equals(currentVocad.word, ignoreCase = true)
-        updateWordStats(currentVocad, isCorrect)
-        
-        _uiState.update { it.copy(
-            isAnswerCorrect = isCorrect,
-            score = if (isCorrect) it.score + 1 else it.score,
-            wrongAnswers = if (!isCorrect) (it.wrongAnswers + currentVocad).toMutableList() else it.wrongAnswers
-        ) }
+        val state = _uiState.value
+        val vocad = state.vocads.getOrNull(state.currentIndex) ?: return
+        recordAnswer(vocad, answer.trim().equals(vocad.word.trim(), ignoreCase = true))
     }
 
     fun submitChoiceAnswer(selected: String) {
-        val currentState = _uiState.value
-        val currentVocad = currentState.vocads[currentState.currentIndex]
-        val isCorrect = if (currentState.currentMode == QuizMode.MEANING) {
-            selected == currentVocad.definition
+        val state = _uiState.value
+        val vocad = state.vocads.getOrNull(state.currentIndex) ?: return
+        val isCorrect = if (state.currentMode == QuizMode.MEANING) {
+            selected == vocad.definition
         } else {
-            selected == currentVocad.word
+            selected == vocad.word
         }
-        updateWordStats(currentVocad, isCorrect)
-        
-        _uiState.update { it.copy(
-            isAnswerCorrect = isCorrect,
-            score = if (isCorrect) it.score + 1 else it.score,
-            wrongAnswers = if (!isCorrect) (it.wrongAnswers + currentVocad).toMutableList() else it.wrongAnswers
-        ) }
+        recordAnswer(vocad, isCorrect)
+    }
+
+    private fun recordAnswer(vocad: Vocad, isCorrect: Boolean) {
+        // Ignore repeated taps once this question has been answered
+        if (_uiState.value.isAnswerCorrect != null) return
+        updateWordStats(vocad, isCorrect)
+        _uiState.update {
+            it.copy(
+                isAnswerCorrect = isCorrect,
+                score = if (isCorrect) it.score + 1 else it.score,
+                wrongAnswers = if (isCorrect) it.wrongAnswers else it.wrongAnswers + vocad
+            )
+        }
     }
 
     private fun updateWordStats(vocad: Vocad, isCorrect: Boolean) {
@@ -165,16 +166,17 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
     fun nextQuestion() {
         val currentState = _uiState.value
         val nextIndex = currentState.currentIndex + 1
-        
-        viewModelScope.launch {
-            currentState.projectId?.let { id ->
-                repository.getProjectById(id)?.let { project ->
-                    repository.updateProject(project.copy(currentQuizWordIndex = nextIndex))
-                }
-            }
-        }
+        val projectId = currentState.projectId?.takeIf { it > 0 }
 
         if (nextIndex < currentState.vocads.size) {
+            // Quiz continues: persist progress so the session can be resumed
+            if (projectId != null) {
+                viewModelScope.launch {
+                    repository.getProjectById(projectId)?.let { project ->
+                        repository.updateProject(project.copy(currentQuizWordIndex = nextIndex))
+                    }
+                }
+            }
             _uiState.update { it.copy(
                 currentIndex = nextIndex,
                 isAnswerCorrect = null
@@ -183,28 +185,16 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
                 generateOptions()
             }
         } else {
-            // Quiz finished, update project stats
-            viewModelScope.launch {
-                currentState.projectId?.let { id ->
-                    repository.getProjectById(id)?.let { project ->
-                        val now = System.currentTimeMillis()
-                        val lastDate = project.lastStudyDate
-                        
-                        val isSameDay = android.text.format.DateUtils.isToday(lastDate)
-                        val isYesterday = android.text.format.DateUtils.isToday(lastDate + 24 * 60 * 60 * 1000)
-                        
-                        val newStreak = when {
-                            isSameDay -> project.streak
-                            isYesterday -> project.streak + 1
-                            else -> 1
-                        }
-                        
+            // Quiz finished: clear the saved session and update the streak in a single write
+            if (projectId != null) {
+                viewModelScope.launch {
+                    repository.getProjectById(projectId)?.let { project ->
                         repository.updateProject(project.copy(
-                            currentQuizMode = null, 
-                            currentQuizWordIndex = 0, 
+                            currentQuizMode = null,
+                            currentQuizWordIndex = 0,
                             currentQuizWordIds = null,
-                            streak = newStreak,
-                            lastStudyDate = now
+                            streak = StreakCalculator.calculate(project.lastStudyDate, project.streak),
+                            lastStudyDate = System.currentTimeMillis()
                         ))
                     }
                 }
@@ -212,10 +202,10 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
             _uiState.update { it.copy(showResult = true) }
         }
     }
-    
+
     fun markAsLearned() {
         val currentState = _uiState.value
-        val currentVocad = currentState.vocads[currentState.currentIndex]
+        val currentVocad = currentState.vocads.getOrNull(currentState.currentIndex) ?: return
         viewModelScope.launch {
             repository.updateVocad(currentVocad.copy(isLearned = true))
         }
