@@ -88,6 +88,26 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
         }
     }
 
+    fun signInWithBrowser() {
+        val activity = context as? android.app.Activity
+        val firebaseAuth = auth
+        if (activity == null || firebaseAuth == null) {
+            errorMessage = "Browser sign-in is unavailable right now."
+            return
+        }
+        isLoading = true
+        errorMessage = null
+        val provider = com.google.firebase.auth.OAuthProvider.newBuilder("google.com").build()
+        firebaseAuth.startActivityForSignInWithProvider(activity, provider)
+            .addOnSuccessListener { result ->
+                onContinue(result.user?.email ?: "User")
+            }
+            .addOnFailureListener { e ->
+                errorMessage = e.message
+                isLoading = false
+            }
+    }
+
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1f,
         targetValue = 1.15f,
@@ -156,6 +176,9 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Text("Sign in with Google", fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { signInWithBrowser() }) {
+                            Text("Continue in browser", color = Color.White)
                         }
 
                         Spacer(Modifier.height(16.dp))
