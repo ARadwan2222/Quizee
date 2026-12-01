@@ -82,7 +82,7 @@ fun BlastGame(vocads: List<Vocad>, onFinish: () -> Unit) {
             }
         } else {
             Box(
-                Modifier.weight(1f).fillMaxWidth().onSizeChanged { areaHeightPx = it.height }
+                Modifier.weight(1f).heightIn(min = 120.dp).fillMaxWidth().onSizeChanged { areaHeightPx = it.height }
             ) {
                 val travel = (areaHeightPx - cardHeightPx).coerceAtLeast(0)
                 Card(
@@ -110,7 +110,7 @@ fun BlastGame(vocads: List<Vocad>, onFinish: () -> Unit) {
                         if (option == target.definition) resolve(true)
                         else { flashWrong = option; resolve(false) }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isWrong) Color(0xFFB3261E) else QuizeeCardBg,

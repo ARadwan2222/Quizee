@@ -21,14 +21,18 @@ import androidx.compose.ui.unit.sp
 import com.example.vocards.ui.theme.QuizeeDarkBg
 import com.example.vocards.ui.theme.QuizeeSecondaryText
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     mainViewModel: VocadViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSignOut: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val email by viewModel.userEmail.collectAsState()
     val isDark by viewModel.darkMode.collectAsState()
     val dailyGoal by viewModel.dailyGoal.collectAsState()
@@ -101,8 +105,15 @@ fun ProfileScreen(
             SettingsSection(title = "Account") {
                 SettingsActionItem(title = "Language Settings", icon = Icons.Default.Language) { }
                 SettingsActionItem(title = "Sign Out", icon = Icons.AutoMirrored.Filled.Logout, color = Color.Red) {
-                    FirebaseAuth.getInstance().signOut()
-                    onBack()
+                    scope.launch {
+                        try {
+                            androidx.credentials.CredentialManager.create(context)
+                                .clearCredentialState(androidx.credentials.ClearCredentialStateRequest())
+                        } catch (e: Exception) {
+                            // Not fatal: the Firebase sign-out below still applies.
+                        }
+                        viewModel.signOut(onSignOut)
+                    }
                 }
             }
 

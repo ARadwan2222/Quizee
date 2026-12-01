@@ -69,6 +69,18 @@ class ProfileViewModel(private val userPreferences: UserPreferences) : ViewModel
         viewModelScope.launch { userPreferences.saveUserEmail(email) }
     }
 
+    fun signOut(onDone: () -> Unit) {
+        try {
+            com.google.firebase.auth.FirebaseAuth.getInstance().signOut()
+        } catch (e: Exception) {
+            android.util.Log.w("ProfileViewModel", "Firebase sign-out failed", e)
+        }
+        viewModelScope.launch {
+            userPreferences.clearUser()
+            onDone()
+        }
+    }
+
     fun saveAiApiKey(key: String) {
         viewModelScope.launch { userPreferences.saveAiApiKey(key) }
     }

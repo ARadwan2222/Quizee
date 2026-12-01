@@ -96,6 +96,14 @@ class UserPreferences(
         }
     }
 
+    suspend fun clearUser() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(USER_EMAIL)
+            preferences.remove(USER_MOBILE)
+            preferences[FIRST_TIME_USE] = true
+        }
+    }
+
     suspend fun saveUserMobile(mobile: String) {
         context.dataStore.edit { preferences ->
             preferences[USER_MOBILE] = mobile

@@ -257,33 +257,3 @@ fun ImportDialog(
         }
     )
 }
-
-@Composable
-private fun LanguageDropdown(
-    label: String,
-    selected: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier,
-    enabled: Boolean
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Surface(
-            onClick = { expanded = true },
-            enabled = enabled,
-            shape = RoundedCornerShape(14.dp),
-            color = QuizeeButtonBg,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(label, color = QuizeeSecondaryText, style = MaterialTheme.typography.labelSmall)
-                Text(selected, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            PopularLanguagesList.forEach { (name, _) ->
-                DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(name); expanded = false })
-            }
-        }
-    }
-}

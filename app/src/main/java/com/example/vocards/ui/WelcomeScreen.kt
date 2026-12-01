@@ -121,7 +121,8 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(colors = listOf(Color(0xFF60A5FA), Color(0xFF1E3A8A)))),
+            .background(Brush.verticalGradient(colors = listOf(Color(0xFF1FC8A5), Color(0xFF0A4F9E))))
+            .systemBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -130,6 +131,7 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
         ) {
             when (step) {
                 0 -> {
+                    Spacer(Modifier.height(12.dp))
                     Box(
                         modifier = Modifier.size(130.dp).scale(pulseScale).clip(RoundedCornerShape(40.dp)).background(Color.White),
                         contentAlignment = Alignment.Center
@@ -137,10 +139,10 @@ fun WelcomeScreen(onContinue: (String) -> Unit) {
                         Image(
                             painter = painterResource(R.drawable.ic_quizee_mark),
                             contentDescription = "Quizee logo",
-                            modifier = Modifier.size(84.dp)
+                            modifier = Modifier.size(80.dp)
                         )
                     }
-                    Spacer(Modifier.height(40.dp))
+                    Spacer(Modifier.height(48.dp))
                     Text("Quizee", fontSize = 60.sp, fontWeight = FontWeight.Black, color = Color.White)
                     Text("Your Smart Learning Companion", fontSize = 18.sp, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center)
                     Spacer(Modifier.height(48.dp))

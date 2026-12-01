@@ -54,6 +54,7 @@ import com.example.vocards.data.PopularLanguagesList
 import com.example.vocards.ui.*
 import com.example.vocards.ui.theme.*
 import com.google.firebase.auth.FirebaseAuth
+import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,6 +103,8 @@ class MainActivity : ComponentActivity() {
 
             VocadsTheme(darkTheme = darkTheme) {
                 val navController = rememberNavController()
+                Box(Modifier.fillMaxSize().background(QuizeeDarkBg), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxHeight().widthIn(max = 640.dp)) {
                 NavHost(navController = navController, startDestination = startDestination) {
                     composable("welcome") {
                         WelcomeScreen(onContinue = { email ->
@@ -159,15 +162,24 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable("lock_screen_preview") {
-                        LockScreenGlanceScreen(viewModel = vocadViewModel, onBack = { navController.popBackStack() })
+                        LockScreenGlanceScreen(
+                            viewModel = vocadViewModel,
+                            onSpeak = { text, lang -> ttsManager.speak(text, lang) },
+                            onBack = { navController.popBackStack() }
+                        )
                     }
                     composable("profile") {
                         ProfileScreen(
                             viewModel = profileViewModel, 
                             mainViewModel = vocadViewModel,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onSignOut = {
+                                navController.navigate("welcome") { popUpTo(0) { inclusive = true } }
+                            }
                         )
                     }
+                }
+                }
                 }
             }
         }
@@ -451,16 +463,26 @@ fun AddProjectDialog(onDismiss: () -> Unit, onConfirm: (String, String?, String,
     var desc by remember { mutableStateOf("") }
     var fromLang by remember { mutableStateOf("English") }
     var toLang by remember { mutableStateOf("Arabic") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("New Collection") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }); OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }); Row { LanguageSelector("From", fromLang, { fromLang = it }, Modifier.weight(1f)); IconButton(onClick = { val t = fromLang; fromLang = toLang; toLang = t }) { Icon(Icons.AutoMirrored.Filled.CompareArrows, null) }; LanguageSelector("To", toLang, { toLang = it }, Modifier.weight(1f)) } } }, confirmButton = { Button(onClick = { if (name.isNotBlank()) onConfirm(name, desc, fromLang, toLang) }) { Text("Create") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
-}
-
-@Composable
-fun LanguageSelector(label: String, selected: String, onSelect: (String) -> Unit, modifier: Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedCard(onClick = { expanded = true }) { Column(Modifier.padding(8.dp)) { Text(label, style = MaterialTheme.typography.labelSmall); Text(selected, fontWeight = FontWeight.Bold, maxLines = 1) } }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { PopularLanguagesList.forEach { (name, _) -> DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(name); expanded = false }) } }
-    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = QuizeeCardBg,
+        title = { Text("New Collection", color = Color.White) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LanguageDropdown("From", fromLang, { fromLang = it }, Modifier.weight(1f))
+                    IconButton(onClick = { val t = fromLang; fromLang = toLang; toLang = t }) {
+                        Icon(Icons.AutoMirrored.Filled.CompareArrows, "Swap languages", tint = QuizeeAccent)
+                    }
+                    LanguageDropdown("To", toLang, { toLang = it }, Modifier.weight(1f))
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { if (name.isNotBlank()) onConfirm(name, desc, fromLang, toLang) }) { Text("Create") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable
