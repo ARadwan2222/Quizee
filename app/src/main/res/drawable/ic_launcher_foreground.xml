@@ -4,16 +4,26 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Open book: left page -->
+    <!-- Graduation cap: board -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M52,76L52,50Q41,44 28,48L28,74Q41,70 52,76Z" />
-    <!-- Open book: right page -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M56,76L56,50Q67,44 80,48L80,74Q67,70 56,76Z" />
-    <!-- Spark of knowledge -->
+        android:pathData="M54,22L82,36L54,50L26,36Z" />
+    <!-- Graduation cap: base -->
     <path
         android:fillColor="#FF99F6E4"
-        android:pathData="M54,20L58,28.5L66,32L58,35.5L54,44L50,35.5L42,32L50,28.5Z" />
+        android:pathData="M38,45L38,55Q54,64 70,55L70,45L54,52Z" />
+    <!-- Tassel -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M80,38L82,38L82,52L80,52Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M78.5,52L85.5,52L84.5,58L79.5,58Z" />
+    <!-- Open book -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M52,82L52,68Q44,64 35,67L35,79Q44,77 52,82Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M56,82L56,68Q64,64 73,67L73,79Q64,77 56,82Z" />
 </vector>
