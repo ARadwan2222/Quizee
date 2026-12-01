@@ -396,9 +396,10 @@ fun VocadApp(viewModel: VocadViewModel, profileViewModel: ProfileViewModel, onSt
                 Triple("Reverse test", Icons.Default.SwapHoriz, QuizMode.REVERSE),
                 Triple("Writing", Icons.Default.Edit, QuizMode.WRITING),
                 Triple("Blocks", Icons.Default.GridView, QuizMode.BLOCKS),
-                Triple("Match", Icons.Default.Extension, QuizMode.MATCH)
+                Triple("Match", Icons.Default.Extension, QuizMode.MATCH),
+                Triple("Blast", Icons.Default.RocketLaunch, QuizMode.BLAST)
             )
-            val modeColors = listOf(QuizeeToolBlue, QuizeeToolSky, QuizeeToolLight, QuizeeAccent, QuizeeToolSky, QuizeeToolBlue, QuizeeToolLight)
+            val modeColors = listOf(QuizeeToolBlue, QuizeeToolSky, QuizeeToolLight, QuizeeAccent, QuizeeToolSky, QuizeeToolBlue, QuizeeToolLight, QuizeeAccent)
             items(modes.size) { i ->
                 val (title, icon, mode) = modes[i]
                 ModeRow(icon, title, modeColors[i], enabled = id != null && vocads.isNotEmpty()) { id?.let { onStartQuiz(mode, it, null, false, false) } }

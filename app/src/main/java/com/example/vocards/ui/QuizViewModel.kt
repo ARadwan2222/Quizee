@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 enum class QuizMode {
-    FLASHCARDS, WRITING, MEANING, REVERSE, LEARN, BLOCKS, MATCH
+    FLASHCARDS, WRITING, MEANING, REVERSE, LEARN, BLOCKS, MATCH, BLAST
 }
 
 data class QuizUiState(

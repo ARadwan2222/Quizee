@@ -54,6 +54,8 @@ fun QuizScreen(viewModel: QuizViewModel, onNavigateBack: () -> Unit, onSpeak: (S
                 
                 if (uiState.currentMode == QuizMode.MATCH) {
                     MatchGame(vocads = uiState.vocads, onFinish = { onNavigateBack() })
+                } else if (uiState.currentMode == QuizMode.BLAST) {
+                    BlastGame(vocads = uiState.vocads, onFinish = { onNavigateBack() })
                 } else if (uiState.currentMode == QuizMode.BLOCKS) {
                     BlocksQuiz(
                         vocads = uiState.vocads,
