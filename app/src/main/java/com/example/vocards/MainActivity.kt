@@ -488,7 +488,7 @@ fun VocadApp(viewModel: VocadViewModel, profileViewModel: ProfileViewModel, onSt
 
 /**
  * Home-screen word lookup between two languages, starting from the user's default study languages.
- * Needs a connection: the word is sent to online translation and dictionary services.
+ * Translation runs on the device; language packs are downloaded once.
  */
 @Composable
 fun DictionaryCard(defaultFrom: String, defaultTo: String) {
@@ -509,9 +509,16 @@ fun DictionaryCard(defaultFrom: String, defaultTo: String) {
         result = null
         message = null
         scope.launch {
-            val found = lookUpWord(word, fromLang, toLang)
-            if (found == null) message = "Nothing found for \"$word\". Check the spelling, the languages and your connection."
-            else result = found
+            try {
+                when (val outcome = lookUpWord(word, fromLang, toLang) { message = it }) {
+                    is LookupOutcome.Found -> { result = outcome.result; message = null }
+                    is LookupOutcome.Failed -> message = outcome.message
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                message = "Offline translation isn't available right now."
+            }
             loading = false
         }
     }
@@ -556,7 +563,7 @@ fun DictionaryCard(defaultFrom: String, defaultTo: String) {
                 r.translation?.let { Text(it, color = QuizeeAccent, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
                 r.definition?.let { Text(it, color = Color.White.copy(alpha = 0.85f)) }
                 r.example?.let { Text("\"$it\"", color = QuizeeSecondaryText, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
-                Text("Translations are machine-generated and may be inaccurate.", color = QuizeeSecondaryText, fontSize = 11.sp)
+                Text("Translated on your device. Single words can be inaccurate.", color = QuizeeSecondaryText, fontSize = 11.sp)
             }
             message?.let { Text(it, color = QuizeeSecondaryText, fontSize = 13.sp) }
         }

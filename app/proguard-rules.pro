@@ -31,3 +31,8 @@
 -dontwarn com.gemalto.jp2.**
 -keep class org.zwobble.mammoth.** { *; }
 -dontwarn org.zwobble.mammoth.**
+# ML Kit on-device translation discovers its components reflectively; R8 must not strip or rename them
+-keep class com.google.mlkit.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.android.gms.internal.mlkit_translate.** { *; }
+-dontwarn com.google.mlkit.**
