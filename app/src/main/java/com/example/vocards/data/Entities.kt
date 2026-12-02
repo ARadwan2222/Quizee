@@ -56,5 +56,7 @@ data class Vocad(
     val level: Int = 0,
     val mistakeCount: Int = 0,
     val successCount: Int = 0,
-    val lastReviewed: Long = 0
+    val lastReviewed: Long = 0,
+    /** The import (file, link or paste) this word came from; null for words added by hand or before sets existed. */
+    val setName: String? = null
 )

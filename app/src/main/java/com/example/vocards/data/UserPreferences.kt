@@ -17,6 +17,8 @@ class UserPreferences(private val context: Context) {
         val USER_MOBILE = stringPreferencesKey("user_mobile")
         private val LEGACY_AI_API_KEY = stringPreferencesKey("ai_api_key")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
+        private val DEFAULT_FROM_LANGUAGE = stringPreferencesKey("default_from_language")
+        private val DEFAULT_TO_LANGUAGE = stringPreferencesKey("default_to_language")
         val DARK_MODE = androidx.datastore.preferences.core.booleanPreferencesKey("dark_mode")
         val DAILY_GOAL = androidx.datastore.preferences.core.intPreferencesKey("daily_goal")
         val DEFAULT_TASK_SIZE = androidx.datastore.preferences.core.intPreferencesKey("default_task_size")
@@ -72,6 +74,17 @@ class UserPreferences(private val context: Context) {
     suspend fun saveLanguage(lang: String) {
         context.dataStore.edit { preferences ->
             preferences[APP_LANGUAGE] = lang
+        }
+    }
+
+    /** Languages a new collection or import starts with (language names such as "German"). */
+    val defaultFromLanguage: Flow<String> = context.dataStore.data.map { it[DEFAULT_FROM_LANGUAGE] ?: "English" }
+    val defaultToLanguage: Flow<String> = context.dataStore.data.map { it[DEFAULT_TO_LANGUAGE] ?: "Arabic" }
+
+    suspend fun saveDefaultLanguages(from: String, to: String) {
+        context.dataStore.edit {
+            it[DEFAULT_FROM_LANGUAGE] = from
+            it[DEFAULT_TO_LANGUAGE] = to
         }
     }
 

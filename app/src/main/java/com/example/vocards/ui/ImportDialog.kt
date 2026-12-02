@@ -42,7 +42,9 @@ fun ImportDialog(
     viewModel: VocadViewModel,
     targetProjectId: Int?,
     onDismiss: () -> Unit,
-    onImported: (Int) -> Unit
+    onImported: (Int, List<String>) -> Unit,
+    defaultFrom: String = "English",
+    defaultTo: String = "Arabic"
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -50,17 +52,17 @@ fun ImportDialog(
     var source by remember { mutableStateOf(ImportSource.PASTE) }
     var text by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
-    var fileUri by remember { mutableStateOf<Uri?>(null) }
-    var fileName by remember { mutableStateOf<String?>(null) }
-    var fromLang by remember { mutableStateOf("English") }
-    var toLang by remember { mutableStateOf("Arabic") }
+    var fileUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var fileNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fromLang by remember { mutableStateOf(defaultFrom) }
+    var toLang by remember { mutableStateOf(defaultTo) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            fileUri = uri
-            fileName = FileImportHelper.displayName(context, uri)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            fileUris = uris
+            fileNames = uris.map { FileImportHelper.displayName(context, it) ?: ImportNaming.DEFAULT_FILE }
             error = null
         }
     }
@@ -68,7 +70,7 @@ fun ImportDialog(
     val urlInvalid = source == ImportSource.URL && url.isNotBlank() && !url.trim().startsWith("https://", ignoreCase = true)
     val canImport = !busy && when (source) {
         ImportSource.PASTE -> text.isNotBlank()
-        ImportSource.FILE -> fileUri != null
+        ImportSource.FILE -> fileUris.isNotEmpty()
         ImportSource.URL -> url.isNotBlank() && !urlInvalid
     }
 
@@ -77,17 +79,32 @@ fun ImportDialog(
             busy = true
             error = null
             try {
+                var skipped = emptyList<String>()
                 val count = when (source) {
                     ImportSource.PASTE -> viewModel.importText(text, ImportNaming.DEFAULT_PASTE, fromLang, toLang, targetProjectId)
                     ImportSource.FILE -> {
-                        val uri = fileUri ?: throw IllegalStateException("Choose a file first")
-                        val content = FileImportHelper.extractText(context, uri)
-                            ?: throw IllegalStateException("Couldn't read this file")
-                        viewModel.importText(content, ImportNaming.fromFileName(fileName), fromLang, toLang, targetProjectId)
+                        // Read every file; one that can't be read is skipped rather than failing the whole batch.
+                        val unreadable = mutableListOf<String>()
+                        val items = fileUris.mapIndexedNotNull { i, uri ->
+                            val name = ImportNaming.fromFileName(fileNames.getOrNull(i))
+                            val content = try {
+                                FileImportHelper.extractText(context, uri)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                null
+                            }
+                            if (content == null) { unreadable += name; null } else VocadViewModel.ImportItem(name, content)
+                        }
+                        if (items.isEmpty()) throw IllegalStateException("Couldn't read ${if (fileUris.size == 1) "this file" else "these files"}")
+                        val projectName = ImportNaming.forMany(items.map { it.setName })
+                        val result = viewModel.importSets(items, projectName, fromLang, toLang, targetProjectId)
+                        skipped = result.skipped + unreadable
+                        result.words
                     }
                     ImportSource.URL -> viewModel.importUrl(url, ImportNaming.fromUrl(url), fromLang, toLang, targetProjectId)
                 }
-                onImported(count)
+                onImported(count, skipped)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -188,17 +205,17 @@ fun ImportDialog(
                         ) {
                             Icon(Icons.Default.FileUpload, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (fileUri == null) "Choose a file" else "Choose another file")
+                            Text(if (fileUris.isEmpty()) "Choose files" else "Choose other files")
                         }
-                        Text(
-                            fileName ?: "TXT, PDF, DOCX or JSON",
-                            color = if (fileName == null) QuizeeSecondaryText else Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (fileName != null && targetProjectId == null) {
+                        if (fileNames.isEmpty()) {
+                            Text("TXT, PDF, DOCX or JSON. Pick as many as you like.", color = QuizeeSecondaryText)
+                        } else {
+                            fileNames.forEach { n ->
+                                Text(n, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             Text(
-                                "Project name: ${ImportNaming.fromFileName(fileName)}",
+                                if (targetProjectId == null) "Project: ${ImportNaming.forMany(fileNames.map { ImportNaming.fromFileName(it) })}. Each file becomes its own set."
+                                else "Each file is added to this project as its own set.",
                                 color = QuizeeSecondaryText,
                                 style = MaterialTheme.typography.bodySmall
                             )

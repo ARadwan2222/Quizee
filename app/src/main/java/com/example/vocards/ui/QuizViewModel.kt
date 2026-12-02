@@ -14,6 +14,9 @@ enum class QuizMode {
 
 data class QuizUiState(
     val projectId: Int? = null,
+    val wordLanguage: String? = null,
+    val definitionLanguage: String? = null,
+    val reversed: Boolean = false,
     val currentMode: QuizMode? = null,
     val vocads: List<Vocad> = emptyList(),
     val currentIndex: Int = 0,
@@ -44,7 +47,7 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
         }
     }
 
-    fun startQuiz(mode: QuizMode, projectId: Int, limit: Int? = null, onlyMistakes: Boolean = false, resume: Boolean = false) {
+    fun startQuiz(mode: QuizMode, projectId: Int, limit: Int? = null, onlyMistakes: Boolean = false, resume: Boolean = false, setName: String? = null) {
         viewModelScope.launch {
             val project = repository.getProjectById(projectId) ?: return@launch
             
@@ -58,6 +61,8 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
                     _uiState.update { 
                         QuizUiState(
                             projectId = projectId,
+                            wordLanguage = project.fromLanguage,
+                            definitionLanguage = project.toLanguage,
                             currentMode = mode,
                             vocads = sessionVocads,
                             currentIndex = project.currentQuizWordIndex,
@@ -71,6 +76,7 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
 
             // Start new session
             var projectVocads = repository.getVocadsByProjectStream(projectId).first().shuffled()
+            if (setName != null) projectVocads = projectVocads.filter { it.setName == setName }
             if (onlyMistakes) projectVocads = projectVocads.filter { it.mistakeCount > 0 }
             val finalVocads = if (limit != null && limit > 0) projectVocads.take(limit) else projectVocads
 
@@ -85,6 +91,8 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
                 _uiState.update { 
                     QuizUiState(
                         projectId = projectId,
+                        wordLanguage = project.fromLanguage,
+                        definitionLanguage = project.toLanguage,
                         currentMode = mode,
                         vocads = finalVocads,
                         currentIndex = 0,
@@ -95,6 +103,25 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
                 if (mode == QuizMode.MEANING || mode == QuizMode.REVERSE) generateOptions()
             }
         }
+    }
+
+    private fun Vocad.flipped() = copy(word = definition, definition = word)
+
+    /** The stored version of a card: undoes the in-quiz direction swap before anything is saved. */
+    private fun Vocad.asStored() = if (_uiState.value.reversed) flipped() else this
+
+    /** Switches the learning direction for this quiz only; the saved set is not changed. */
+    fun toggleDirection() {
+        _uiState.update {
+            it.copy(
+                reversed = !it.reversed,
+                vocads = it.vocads.map { v -> v.flipped() },
+                wrongAnswers = it.wrongAnswers.map { v -> v.flipped() },
+                wordLanguage = it.definitionLanguage,
+                definitionLanguage = it.wordLanguage
+            )
+        }
+        generateOptions()
     }
 
     private fun generateOptions() {
@@ -153,11 +180,12 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
     }
 
     private fun updateWordStats(vocad: Vocad, isCorrect: Boolean) {
+        val stored = vocad.asStored()
         viewModelScope.launch {
             val updated = if (isCorrect) {
-                vocad.copy(successCount = vocad.successCount + 1, lastReviewed = System.currentTimeMillis())
+                stored.copy(successCount = stored.successCount + 1, lastReviewed = System.currentTimeMillis())
             } else {
-                vocad.copy(mistakeCount = vocad.mistakeCount + 1, lastReviewed = System.currentTimeMillis())
+                stored.copy(mistakeCount = stored.mistakeCount + 1, lastReviewed = System.currentTimeMillis())
             }
             repository.updateVocad(updated)
         }
@@ -205,7 +233,7 @@ class QuizViewModel(private val repository: VocadRepository) : ViewModel() {
 
     fun markAsLearned() {
         val currentState = _uiState.value
-        val currentVocad = currentState.vocads.getOrNull(currentState.currentIndex) ?: return
+        val currentVocad = currentState.vocads.getOrNull(currentState.currentIndex)?.asStored() ?: return
         viewModelScope.launch {
             repository.updateVocad(currentVocad.copy(isLearned = true))
         }

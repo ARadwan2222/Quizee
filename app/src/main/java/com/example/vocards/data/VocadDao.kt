@@ -21,6 +21,14 @@ interface VocadDao {
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun getProjectById(id: Int): Project?
 
+    /** Swaps the two languages and drops any saved half-finished quiz (its sides changed). */
+    @Query("UPDATE projects SET fromLanguage = toLanguage, toLanguage = fromLanguage, currentQuizMode = NULL, currentQuizWordIndex = 0, currentQuizWordIds = NULL WHERE id = :id")
+    suspend fun swapProjectLanguages(id: Int)
+
+    /** SQLite evaluates the right-hand side against the old row, so this is a true swap. */
+    @Query("UPDATE vocads SET word = definition, definition = word WHERE projectId = :projectId")
+    suspend fun swapVocadSides(projectId: Int)
+
     // Vocads
     @Query("SELECT * FROM vocads WHERE projectId = :projectId ORDER BY word ASC")
     fun getVocadsByProject(projectId: Int): Flow<List<Vocad>>
@@ -36,6 +44,9 @@ interface VocadDao {
 
     @Delete
     suspend fun deleteVocad(vocad: Vocad)
+
+    @Query("DELETE FROM vocads WHERE projectId = :projectId AND setName = :setName")
+    suspend fun deleteSet(projectId: Int, setName: String)
     
     @Query("SELECT * FROM vocads WHERE id = :id")
     fun getVocadById(id: Int): Flow<Vocad>

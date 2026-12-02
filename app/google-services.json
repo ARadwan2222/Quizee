@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "402469927230-9rv1h9986t0ufhu13d8l4ced4o1e53ee.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.vocards",
+            "certificate_hash": "71655f11af169d80578e18a595261342a49324b8"
+          }
+        },
+        {
           "client_id": "402469927230-onb8v95bqjq6ub37st930v6t259g68gv.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

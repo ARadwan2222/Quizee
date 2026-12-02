@@ -5,8 +5,9 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Project::class, Vocad::class], version = 3, exportSchema = true)
+@Database(entities = [Project::class, Vocad::class], version = 4, exportSchema = true)
 abstract class VocadDatabase : RoomDatabase() {
     abstract fun vocadDao(): VocadDao
 
@@ -14,9 +15,14 @@ abstract class VocadDatabase : RoomDatabase() {
         @Volatile
         private var Instance: VocadDatabase? = null
 
-        // Add explicit migrations here for every future version bump, e.g.
-        // val MIGRATION_3_4 = object : Migration(3, 4) { override fun migrate(db: SupportSQLiteDatabase) { ... } }
-        private val MIGRATIONS = emptyArray<Migration>()
+        /** Adds the import set a word belongs to. Existing words keep all their data and get no set. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vocads ADD COLUMN setName TEXT")
+            }
+        }
+
+        private val MIGRATIONS = arrayOf(MIGRATION_3_4)
 
         fun getDatabase(context: Context): VocadDatabase {
             return Instance ?: synchronized(this) {

@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
                             viewModel = vocadViewModel,
                             profileViewModel = profileViewModel,
                             onStartQuiz = { mode, id, limit, mistakes, resume -> 
-                                quizViewModel.startQuiz(mode, id, limit, mistakes, resume)
+                                quizViewModel.startQuiz(mode, id, limit, mistakes, resume, vocadViewModel.selectedSet.value)
                                 navController.navigate("quiz") 
                             },
                             onSpeak = { ttsManager.speak(it) },
@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
                         QuizScreen(
                             viewModel = quizViewModel,
                             onNavigateBack = { quizViewModel.resetQuiz(); navController.popBackStack() },
-                            onSpeak = { ttsManager.speak(it) }
+                            onSpeakIn = { text, lang -> ttsManager.speak(text, lang) }
                         )
                     }
                     composable("voice_correction") {
@@ -205,6 +205,8 @@ fun ProjectListScreen(
     val projects by viewModel.projectsState.collectAsState()
     val allVocads by viewModel.allVocadsState.collectAsState()
     val userEmail by profileViewModel.userEmail.collectAsState()
+    val defaultFrom by profileViewModel.defaultFromLanguage.collectAsState()
+    val defaultTo by profileViewModel.defaultToLanguage.collectAsState()
     val context = LocalContext.current
     
     var searchQuery by remember { mutableStateOf("") }
@@ -237,7 +239,11 @@ fun ProjectListScreen(
             }
         }
     ) { padding ->
-        LazyColumn(modifier = Modifier.padding(padding).fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
             item {
                 Spacer(Modifier.height(48.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -276,24 +282,21 @@ fun ProjectListScreen(
                 else { items(filteredProjects.take(5)) { RecentsItem(it, onDelete = { projectToDelete = it }, onClick = { onProjectClick(it.id) }) } }
 
                 item {
-                    Text("Personalise your content", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Dictionary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(Modifier.height(12.dp))
-                    FeaturedMissionCard(
-                        title = "Daily Challenge",
-                        subtitle = if (dailyMissionWords.isEmpty()) "Review words to keep your streak!" else "Review: ${dailyMissionWords.joinToString(", ")}",
-                        buttonText = "Start Daily Session",
-                        onClick = {
-                            if (projects.isNotEmpty()) {
-                                val randomProject = projects.random()
-                                onStartQuiz(QuizMode.MEANING, randomProject.id, 5, false, false)
-                            } else { showAddDialog = true }
-                        }
-                    )
+                    DictionaryCard(defaultFrom, defaultTo)
                 }
 
                 item { Text("For your next study session", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        item {
+                            StudyToolCard("Daily Challenge", Icons.Default.EmojiEvents, QuizeeAccent) {
+                                if (projects.isNotEmpty()) {
+                                    onStartQuiz(QuizMode.MEANING, projects.random().id, 5, false, false)
+                                } else { showAddDialog = true }
+                            }
+                        }
                         item { StudyToolCard("Voice Check", Icons.Default.Mic, QuizeeToolSky) { navController.navigate("voice_correction") } }
                         item { StudyToolCard("Passive", Icons.Default.Headset, QuizeeToolBlue) { navController.navigate("passive_listening") } }
                         item { StudyToolCard("Glance", Icons.Default.PhonelinkLock, QuizeeToolLight) { navController.navigate("lock_screen_preview") } }
@@ -303,18 +306,19 @@ fun ProjectListScreen(
                 item { Text("Library", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White) }
                 items(filteredProjects) { RecentsItem(it, onDelete = { projectToDelete = it }, onClick = { onProjectClick(it.id) }) }
             }
-            item { Spacer(Modifier.height(32.dp)) }
         }
 
-        if (showAddDialog) AddProjectDialog(onDismiss = { showAddDialog = false }, onConfirm = { n, d, f, t -> viewModel.addProject(n, d, f, t); showAddDialog = false })
+        if (showAddDialog) AddProjectDialog(onDismiss = { showAddDialog = false }, defaultFrom = defaultFrom, defaultTo = defaultTo, onConfirm = { n, d, f, t -> viewModel.addProject(n, d, f, t); showAddDialog = false })
         if (showImportDialog) {
             ImportDialog(
                 viewModel = viewModel,
                 targetProjectId = null,
+                defaultFrom = defaultFrom,
+                defaultTo = defaultTo,
                 onDismiss = { showImportDialog = false },
-                onImported = { count ->
+                onImported = { count, skipped ->
                     showImportDialog = false
-                    android.widget.Toast.makeText(context, "Imported $count words", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, importMessage("Imported", count, skipped), android.widget.Toast.LENGTH_LONG).show()
                 }
             )
         }
@@ -377,8 +381,13 @@ fun VocadApp(viewModel: VocadViewModel, profileViewModel: ProfileViewModel, onSt
     var showSplitDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val currentProject = projects.find { it.id == projectId }
+    val selectedSet by viewModel.selectedSet.collectAsState()
+    val allVocads by viewModel.allVocadsState.collectAsState()
+    val allProjectVocads = remember(allVocads, projectId) { allVocads.filter { it.projectId == projectId } }
+    val setNames = remember(allProjectVocads) { allProjectVocads.mapNotNull { it.setName }.distinct().sorted() }
+    var setToDelete by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(containerColor = QuizeeDarkBg, topBar = { TopAppBar(title = { Text(currentProject?.name ?: "", color = Color.White) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) } }, actions = { IconButton(onClick = { showImportDialog = true }) { Icon(Icons.Default.FileUpload, null, tint = Color.White) }; IconButton(onClick = { showSplitDialog = true }) { Icon(Icons.Default.Layers, null, tint = Color.White) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { padding ->
+    Scaffold(containerColor = QuizeeDarkBg, topBar = { TopAppBar(title = { Text(currentProject?.name ?: "", color = Color.White) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) } }, actions = { IconButton(onClick = { projectId?.let { viewModel.swapSides(it) } }) { Icon(Icons.Default.SwapHoriz, "Swap sides", tint = Color.White) }; IconButton(onClick = { showImportDialog = true }) { Icon(Icons.Default.FileUpload, null, tint = Color.White) }; IconButton(onClick = { showSplitDialog = true }) { Icon(Icons.Default.Layers, null, tint = Color.White) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { padding ->
         LazyColumn(modifier = Modifier.padding(padding).fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 val pagerState = rememberPagerState(pageCount = { vocads.size.coerceAtLeast(1) })
@@ -400,35 +409,198 @@ fun VocadApp(viewModel: VocadViewModel, profileViewModel: ProfileViewModel, onSt
                     currentProject?.let { Text("${it.fromLanguage} \u2192 ${it.toLanguage}", color = QuizeeSecondaryText, fontSize = 13.sp) }
                 }
             }
+            if (setNames.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = selectedSet == null,
+                                onClick = { viewModel.selectSet(null) },
+                                label = { Text("All (${allProjectVocads.size})") }
+                            )
+                            setNames.forEach { name ->
+                                FilterChip(
+                                    selected = selectedSet == name,
+                                    onClick = { viewModel.selectSet(name) },
+                                    label = { Text("$name (${allProjectVocads.count { it.setName == name }})", maxLines = 1) },
+                                    trailingIcon = if (selectedSet == name) {
+                                        { Icon(Icons.Default.Close, "Remove set", Modifier.size(16.dp).clickable { setToDelete = name }) }
+                                    } else null
+                                )
+                            }
+                        }
+                        Text("Each import is its own set. Pick one to study only that set.", color = QuizeeSecondaryText, fontSize = 12.sp)
+                    }
+                }
+            }
             val id = projectId
             val modes = listOf(
-                Triple("Flashcards", Icons.Default.Style, QuizMode.FLASHCARDS),
-                Triple("Learn", Icons.Default.Autorenew, QuizMode.LEARN),
-                Triple("Test", Icons.Default.Description, QuizMode.MEANING),
-                Triple("Reverse test", Icons.Default.SwapHoriz, QuizMode.REVERSE),
-                Triple("Writing", Icons.Default.Edit, QuizMode.WRITING),
-                Triple("Blocks", Icons.Default.GridView, QuizMode.BLOCKS),
-                Triple("Match", Icons.Default.Extension, QuizMode.MATCH),
-                Triple("Blast", Icons.Default.RocketLaunch, QuizMode.BLAST)
+                StudyModeInfo("Flashcards", "Flip and self-check", Icons.Default.Style, QuizMode.FLASHCARDS, QuizeeToolBlue),
+                StudyModeInfo("Learn", "Adaptive practice", Icons.Default.Autorenew, QuizMode.LEARN, QuizeeToolSky),
+                StudyModeInfo("Test", "Pick the meaning", Icons.Default.Description, QuizMode.MEANING, QuizeeToolLight),
+                StudyModeInfo("Reverse test", "Pick the word", Icons.Default.SwapHoriz, QuizMode.REVERSE, QuizeeAccent),
+                StudyModeInfo("Writing", "Type the answer", Icons.Default.Edit, QuizMode.WRITING, QuizeeToolSky),
+                StudyModeInfo("Blocks", "Build the word", Icons.Default.GridView, QuizMode.BLOCKS, QuizeeToolBlue),
+                StudyModeInfo("Match", "Pair words fast", Icons.Default.Extension, QuizMode.MATCH, QuizeeToolLight),
+                StudyModeInfo("Blast", "Beat the clock", Icons.Default.RocketLaunch, QuizMode.BLAST, QuizeeAccent)
             )
-            val modeColors = listOf(QuizeeToolBlue, QuizeeToolSky, QuizeeToolLight, QuizeeAccent, QuizeeToolSky, QuizeeToolBlue, QuizeeToolLight, QuizeeAccent)
-            items(modes.size) { i ->
-                val (title, icon, mode) = modes[i]
-                ModeRow(icon, title, modeColors[i], enabled = id != null && vocads.isNotEmpty()) { id?.let { onStartQuiz(mode, it, null, false, false) } }
+            items(modes.chunked(2)) { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { m ->
+                        ModeTile(
+                            m, Modifier.weight(1f),
+                            enabled = id != null && vocads.isNotEmpty()
+                        ) { id?.let { onStartQuiz(m.mode, it, null, false, false) } }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
             item { Spacer(Modifier.height(32.dp)) }
         }
         if (showSplitDialog) { QuizSettingsDialog(title = "Split Mission", onDismiss = { showSplitDialog = false }, onStart = { limit, _ -> projectId?.let { onStartQuiz(QuizMode.LEARN, it, limit, false, false) }; showSplitDialog = false }) }
+        setToDelete?.let { name ->
+            AlertDialog(
+                onDismissRequest = { setToDelete = null },
+                title = { Text("Remove set?") },
+                text = { Text("Remove '$name' and its ${allProjectVocads.count { it.setName == name }} words from this project? This can't be undone.") },
+                confirmButton = {
+                    Button(
+                        onClick = { projectId?.let { viewModel.deleteSet(it, name) }; setToDelete = null },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
+                    ) { Text("Remove") }
+                },
+                dismissButton = { TextButton(onClick = { setToDelete = null }) { Text("Cancel") } }
+            )
+        }
         if (showImportDialog) {
             ImportDialog(
                 viewModel = viewModel,
                 targetProjectId = projectId,
                 onDismiss = { showImportDialog = false },
-                onImported = { count ->
+                onImported = { count, skipped ->
                     showImportDialog = false
-                    android.widget.Toast.makeText(context, "Added $count words", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, importMessage("Added", count, skipped), android.widget.Toast.LENGTH_LONG).show()
                 }
             )
+        }
+    }
+}
+
+/**
+ * Home-screen word lookup between two languages, starting from the user's default study languages.
+ * Needs a connection: the word is sent to online translation and dictionary services.
+ */
+@Composable
+fun DictionaryCard(defaultFrom: String, defaultTo: String) {
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    var query by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<DictionaryResult?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var fromLang by remember(defaultFrom) { mutableStateOf(defaultFrom) }
+    var toLang by remember(defaultTo) { mutableStateOf(defaultTo) }
+
+    fun lookUp() {
+        val word = query.trim()
+        if (word.isEmpty() || loading) return
+        focusManager.clearFocus()
+        loading = true
+        result = null
+        message = null
+        scope.launch {
+            val found = lookUpWord(word, fromLang, toLang)
+            if (found == null) message = "Nothing found for \"$word\". Check the spelling, the languages and your connection."
+            else result = found
+            loading = false
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = QuizeeCardBg)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.MenuBook, null, tint = QuizeeAccent)
+                Spacer(Modifier.width(12.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it; if (it.isBlank()) { result = null; message = null } },
+                    textStyle = LocalTextStyle.current.copy(color = Color.White),
+                    singleLine = true,
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(QuizeeAccent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { lookUp() }),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { if (query.isEmpty()) Text("Look up a word...", color = QuizeeSecondaryText); it() }
+                )
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = QuizeeAccent, strokeWidth = 2.dp)
+                } else {
+                    IconButton(onClick = { lookUp() }, enabled = query.isNotBlank()) {
+                        Icon(Icons.Default.Search, "Look up", tint = if (query.isNotBlank()) QuizeeAccent else QuizeeSecondaryText)
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LanguageDropdown("From", fromLang, { fromLang = it; result = null }, Modifier.weight(1f))
+                IconButton(onClick = { val t = fromLang; fromLang = toLang; toLang = t; result = null }) {
+                    Icon(Icons.Default.SwapHoriz, "Swap languages", tint = QuizeeAccent)
+                }
+                LanguageDropdown("To", toLang, { toLang = it; result = null }, Modifier.weight(1f))
+            }
+            result?.let { r ->
+                Text(r.word, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                r.translation?.let { Text(it, color = QuizeeAccent, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                r.definition?.let { Text(it, color = Color.White.copy(alpha = 0.85f)) }
+                r.example?.let { Text("\"$it\"", color = QuizeeSecondaryText, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                Text("Translations are machine-generated and may be inaccurate.", color = QuizeeSecondaryText, fontSize = 11.sp)
+            }
+            message?.let { Text(it, color = QuizeeSecondaryText, fontSize = 13.sp) }
+        }
+    }
+}
+
+/** "Added 12 words" or, when some files had nothing usable, "Added 12 words. Skipped: a.txt, b.pdf". */
+fun importMessage(verb: String, count: Int, skipped: List<String>): String {
+    val base = "$verb $count words"
+    return if (skipped.isEmpty()) base else "$base. Skipped: ${skipped.joinToString(", ")}"
+}
+
+data class StudyModeInfo(
+    val title: String,
+    val hint: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val mode: QuizMode,
+    val color: Color
+)
+
+/** A study mode as a tile: tinted card, round icon badge, title and a one-line hint. */
+@Composable
+fun ModeTile(info: StudyModeInfo, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val tint = if (enabled) info.color else QuizeeSecondaryText
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(120.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = tint.copy(alpha = 0.14f),
+            disabledContainerColor = QuizeeCardBg.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Surface(shape = CircleShape, color = tint.copy(alpha = 0.28f), modifier = Modifier.size(42.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(info.icon, null, tint = tint, modifier = Modifier.size(24.dp))
+                }
+            }
+            Column {
+                Text(info.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+                Text(info.hint, color = QuizeeSecondaryText, fontSize = 12.sp, maxLines = 1)
+            }
         }
     }
 }
@@ -458,11 +630,11 @@ fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: Str
 }
 
 @Composable
-fun AddProjectDialog(onDismiss: () -> Unit, onConfirm: (String, String?, String, String) -> Unit) {
+fun AddProjectDialog(onDismiss: () -> Unit, defaultFrom: String = "English", defaultTo: String = "Arabic", onConfirm: (String, String?, String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
-    var fromLang by remember { mutableStateOf("English") }
-    var toLang by remember { mutableStateOf("Arabic") }
+    var fromLang by remember { mutableStateOf(defaultFrom) }
+    var toLang by remember { mutableStateOf(defaultTo) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = QuizeeCardBg,

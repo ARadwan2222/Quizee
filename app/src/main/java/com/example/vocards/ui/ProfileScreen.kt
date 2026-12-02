@@ -36,6 +36,38 @@ fun ProfileScreen(
     val email by viewModel.userEmail.collectAsState()
     val isDark by viewModel.darkMode.collectAsState()
     val dailyGoal by viewModel.dailyGoal.collectAsState()
+    val defaultFrom by viewModel.defaultFromLanguage.collectAsState()
+    val defaultTo by viewModel.defaultToLanguage.collectAsState()
+    var showLanguageDialog by remember { mutableStateOf(false) }
+
+    if (showLanguageDialog) {
+        var from by remember { mutableStateOf(defaultFrom) }
+        var to by remember { mutableStateOf(defaultTo) }
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = { Text("Default study languages") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "New collections and imports start with these languages. You can still change them each time.",
+                        color = QuizeeSecondaryText,
+                        fontSize = 13.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LanguageDropdown("From", from, { from = it }, Modifier.weight(1f))
+                        IconButton(onClick = { val t = from; from = to; to = t }) {
+                            Icon(Icons.Default.SwapHoriz, "Swap languages", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        LanguageDropdown("To", to, { to = it }, Modifier.weight(1f))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.saveDefaultLanguages(from, to); showLanguageDialog = false }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showLanguageDialog = false }) { Text("Cancel") } }
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -103,7 +135,7 @@ fun ProfileScreen(
             }
 
             SettingsSection(title = "Account") {
-                SettingsActionItem(title = "Language Settings", icon = Icons.Default.Language) { }
+                SettingsActionItem(title = "Default study languages", icon = Icons.Default.Language) { showLanguageDialog = true }
                 SettingsActionItem(title = "Sign Out", icon = Icons.AutoMirrored.Filled.Logout, color = Color.Red) {
                     scope.launch {
                         try {

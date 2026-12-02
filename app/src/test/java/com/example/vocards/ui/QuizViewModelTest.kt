@@ -38,6 +38,19 @@ private class FakeVocadDao : VocadDao {
         projects.value = projects.value.filterNot { it.id == project.id }
     }
     override suspend fun getProjectById(id: Int): Project? = projects.value.find { it.id == id }
+    override suspend fun swapProjectLanguages(id: Int) {
+        projects.value = projects.value.map {
+            if (it.id == id) it.copy(
+                fromLanguage = it.toLanguage, toLanguage = it.fromLanguage,
+                currentQuizMode = null, currentQuizWordIndex = 0, currentQuizWordIds = null
+            ) else it
+        }
+    }
+    override suspend fun swapVocadSides(projectId: Int) {
+        vocads.value = vocads.value.map {
+            if (it.projectId == projectId) it.copy(word = it.definition, definition = it.word) else it
+        }
+    }
     override fun getVocadsByProject(projectId: Int): Flow<List<Vocad>> =
         vocads.map { list -> list.filter { it.projectId == projectId } }
     override fun getAllVocads(): Flow<List<Vocad>> = vocads
@@ -49,6 +62,9 @@ private class FakeVocadDao : VocadDao {
     }
     override suspend fun deleteVocad(vocad: Vocad) {
         vocads.value = vocads.value.filterNot { it.id == vocad.id }
+    }
+    override suspend fun deleteSet(projectId: Int, setName: String) {
+        vocads.value = vocads.value.filterNot { it.projectId == projectId && it.setName == setName }
     }
     override fun getVocadById(id: Int): Flow<Vocad> = vocads.map { list -> list.first { it.id == id } }
 }
@@ -80,6 +96,75 @@ class QuizViewModelTest {
     }
 
     private val state get() = viewModel.uiState.value
+
+    @Test
+    fun swapSides_flipsLanguagesAndWords_andTwiceRestores() = kotlinx.coroutines.test.runTest {
+        val repo = VocadRepository(dao)
+        val pid = repo.insertProject(Project(name = "de-ar", fromLanguage = "German", toLanguage = "Arabic")).toInt()
+        repo.insertVocad(Vocad(projectId = pid, word = "Haus", definition = "بيت"))
+
+        repo.swapSides(pid)
+        val swapped = repo.getProjectById(pid)!!
+        assertEquals("Arabic", swapped.fromLanguage)
+        assertEquals("German", swapped.toLanguage)
+        val v = dao.vocads.value.first { it.projectId == pid }
+        assertEquals("بيت", v.word)
+        assertEquals("Haus", v.definition)
+
+        repo.swapSides(pid)
+        assertEquals("German", repo.getProjectById(pid)!!.fromLanguage)
+        assertEquals("Haus", dao.vocads.value.first { it.projectId == pid }.word)
+    }
+
+    @Test
+    fun toggleDirection_swapsInQuiz_butSavesStoredCard() = kotlinx.coroutines.test.runTest {
+        viewModel.startQuizDirect(QuizMode.WRITING, words)
+        viewModel.toggleDirection()
+        val first = state.vocads[0]
+        assertEquals(words[0].definition, first.word)
+        assertEquals(words[0].word, first.definition)
+        assertTrue(state.reversed)
+
+        viewModel.submitWritingAnswer(first.word)
+        val stored = dao.vocads.value.first { it.id == first.id }
+        assertEquals(words[0].word, stored.word)
+        assertEquals(words[0].definition, stored.definition)
+        assertEquals(1, stored.successCount)
+
+        viewModel.toggleDirection()
+        assertEquals(words[0].word, state.vocads[0].word)
+    }
+
+    @Test
+    fun importSets_keepsEachFileAsItsOwnSet_inOneProject() = kotlinx.coroutines.test.runTest {
+        val vm = VocadViewModel(VocadRepository(dao))
+        val result = vm.importSets(
+            items = listOf(
+                VocadViewModel.ImportItem("Unit 1", "Haus - بيت\nBaum - شجرة"),
+                VocadViewModel.ImportItem("Empty", "   "),
+                VocadViewModel.ImportItem("Unit 2", "Hund - كلب")
+            ),
+            projectName = "Unit 1 +2 more", fromLang = "German", toLang = "Arabic", targetProjectId = null
+        )
+        assertEquals(3, result.words)
+        assertEquals(listOf("Empty"), result.skipped)
+        assertEquals(1, dao.projects.value.size)
+        val pid = dao.projects.value.first().id
+        val imported = dao.vocads.value.filter { it.projectId == pid }
+        assertEquals(2, imported.count { it.setName == "Unit 1" })
+        assertEquals(1, imported.count { it.setName == "Unit 2" })
+    }
+
+    @Test
+    fun importSets_whenNothingUsable_createsNoProject() = kotlinx.coroutines.test.runTest {
+        val vm = VocadViewModel(VocadRepository(dao))
+        try {
+            vm.importSets(listOf(VocadViewModel.ImportItem("A", " ")), "A", "English", "Arabic", null)
+            org.junit.Assert.fail("expected an exception")
+        } catch (e: IllegalStateException) {
+            assertTrue(dao.projects.value.isEmpty())
+        }
+    }
 
     @Test
     fun startQuizDirect_withEmptyList_doesNothing() {

@@ -33,8 +33,11 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QuizScreen(viewModel: QuizViewModel, onNavigateBack: () -> Unit, onSpeak: (String) -> Unit) {
+fun QuizScreen(viewModel: QuizViewModel, onNavigateBack: () -> Unit, onSpeakIn: (String, String?) -> Unit) {
     val uiState by viewModel.uiState.collectAsState()
+    // Read each text in the project's language for that side (word vs. definition).
+    val onSpeak: (String) -> Unit = { text -> onSpeakIn(text, uiState.wordLanguage) }
+    val onSpeakDefinition: (String) -> Unit = { text -> onSpeakIn(text, uiState.definitionLanguage) }
 
     Scaffold(
         containerColor = QuizeeDarkBg,
@@ -42,6 +45,13 @@ fun QuizScreen(viewModel: QuizViewModel, onNavigateBack: () -> Unit, onSpeak: (S
             TopAppBar(
                 title = { Text("${uiState.currentMode?.name} Quiz", color = Color.White) },
                 navigationIcon = { IconButton(onClick = onNavigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) } },
+                actions = {
+                    if (uiState.vocads.isNotEmpty() && !uiState.showResult) {
+                        IconButton(onClick = { viewModel.toggleDirection() }) {
+                            Icon(Icons.Default.SwapHoriz, "Switch learning direction", tint = Color.White)
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             )
         }
@@ -83,13 +93,14 @@ fun QuizScreen(viewModel: QuizViewModel, onNavigateBack: () -> Unit, onSpeak: (S
                                 correctAnswer = if (uiState.currentMode == QuizMode.MEANING) current.definition else current.word,
                                 onAnswer = { viewModel.submitChoiceAnswer(it) },
                                 onNext = { viewModel.nextQuestion() },
-                                onSpeak = { if (uiState.currentMode == QuizMode.MEANING) onSpeak(current.word) }
+                                onSpeak = { if (uiState.currentMode == QuizMode.MEANING) onSpeak(current.word) else onSpeakDefinition(current.definition) }
                             )
                             QuizMode.LEARN -> LearnMode(
                                 vocad = current,
                                 onLearned = { viewModel.markAsLearned() },
                                 onSkip = { viewModel.nextQuestion() },
-                                onSpeak = onSpeak
+                                onSpeak = onSpeak,
+                                onSpeakDefinition = onSpeakDefinition
                             )
                             else -> {}
                         }
@@ -197,7 +208,7 @@ fun ChoiceQuiz(title: String, options: List<String>, isCorrect: Boolean?, correc
 }
 
 @Composable
-fun LearnMode(vocad: Vocad, onLearned: () -> Unit, onSkip: () -> Unit, onSpeak: (String) -> Unit) {
+fun LearnMode(vocad: Vocad, onLearned: () -> Unit, onSkip: () -> Unit, onSpeak: (String) -> Unit, onSpeakDefinition: (String) -> Unit) {
     var isSwapped by remember { mutableStateOf(false) }
     
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -210,7 +221,7 @@ fun LearnMode(vocad: Vocad, onLearned: () -> Unit, onSkip: () -> Unit, onSpeak: 
                 color = Color.White,
                 modifier = Modifier.weight(1f, fill = false)
             )
-            IconButton(onClick = { onSpeak(if (!isSwapped) vocad.word else vocad.definition) }) { 
+            IconButton(onClick = { if (!isSwapped) onSpeak(vocad.word) else onSpeakDefinition(vocad.definition) }) { 
                 Icon(Icons.AutoMirrored.Filled.VolumeUp, null, Modifier.size(48.dp), tint = QuizeeAccent) 
             }
         }

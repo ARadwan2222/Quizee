@@ -38,6 +38,13 @@ object ImportNaming {
         return clean(host, DEFAULT_URL)
     }
 
+    /** One name -> that name; several -> "first +N more". */
+    fun forMany(names: List<String>): String = when (names.size) {
+        0 -> DEFAULT_FILE
+        1 -> names[0]
+        else -> clean("${names[0]} +${names.size - 1} more", DEFAULT_FILE)
+    }
+
     private fun clean(value: String, fallback: String): String {
         val collapsed = value.replace(Regex("\\s+"), " ").trim()
         if (collapsed.isEmpty()) return fallback

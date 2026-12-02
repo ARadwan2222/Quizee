@@ -16,6 +16,16 @@ class ProfileViewModel(private val userPreferences: UserPreferences) : ViewModel
     val appLanguage: StateFlow<String> = userPreferences.appLanguage
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "en")
 
+    val defaultFromLanguage: StateFlow<String> = userPreferences.defaultFromLanguage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "English")
+
+    val defaultToLanguage: StateFlow<String> = userPreferences.defaultToLanguage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Arabic")
+
+    fun saveDefaultLanguages(from: String, to: String) {
+        viewModelScope.launch { userPreferences.saveDefaultLanguages(from, to) }
+    }
+
     val darkMode: StateFlow<Boolean?> = userPreferences.darkMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
