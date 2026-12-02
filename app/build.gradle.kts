@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.vocards"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.4"
+        versionCode = 5
+        versionName = "1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -47,6 +47,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Real phones are ARM. x86/x86_64 libraries (emulators only) were about half of the APK.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

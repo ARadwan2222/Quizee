@@ -566,6 +566,9 @@ fun DictionaryCard(defaultFrom: String, defaultTo: String) {
                 Text("Translated on your device. Single words can be inaccurate.", color = QuizeeSecondaryText, fontSize = 11.sp)
             }
             message?.let { Text(it, color = QuizeeSecondaryText, fontSize = 13.sp) }
+            if (loading && message?.startsWith("Downloading") == true) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = QuizeeAccent, trackColor = QuizeeButtonBg)
+            }
         }
     }
 }
